@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Printer, CheckCircle } from 'lucide-react';
+import { X, Printer } from 'lucide-react';
 import { formatDateDDMMYYYY, formatDateTimeDDMMYYYY } from '../utils/dateUtils';
 
 export default function AllotmentSlipModal({
@@ -16,6 +16,13 @@ export default function AllotmentSlipModal({
 
   const bIn = new Date(booking.checkIn);
   const bOut = new Date(booking.checkOut);
+
+  const buildingTitle =
+    room.building === 'OGH'
+      ? "OFFICERS' GUEST HOUSE (OGH)"
+      : room.building === 'ORH'
+        ? "OFFICERS' REST HOUSE (ORH)"
+        : `${room.building.toUpperCase()} REST HOUSE`;
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -44,7 +51,7 @@ export default function AllotmentSlipModal({
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0 }}>BANARAS LOCOMOTIVE WORKS</h3>
             <h4 style={{ fontSize: '1rem', fontWeight: 600, margin: '4px 0' }}>बनारस रेल इंजन कारखाना, वाराणसी</h4>
             <div style={{ fontSize: '0.85rem', fontWeight: 'bold' }}>
-              {room.building === 'OGH' ? "OFFICERS' GUEST HOUSE (OGH)" : "OFFICERS' REST HOUSE (ORH)"} ALLOTMENT SLIP
+              {buildingTitle} ALLOTMENT SLIP
             </div>
           </div>
 
@@ -76,7 +83,7 @@ export default function AllotmentSlipModal({
           </div>
 
           <div style={{ fontSize: '0.78rem', lineHeight: 1.6, borderTop: '1px solid #ccc', paddingTop: 10 }}>
-            <strong>Terms & Conditions:</strong><br />
+            <strong>Terms &amp; Conditions:</strong><br />
             1. Allotment is provisional and subject to cancellation as per administrative requirements.<br />
             2. Tariff charges must be settled prior to departure at the reception counter.<br />
             3. Check-out time must be strictly adhered to for sanitization protocols.

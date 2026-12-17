@@ -1,0 +1,185 @@
+/**
+ * Google Apps Script Web App for OGH / ORH Request Sheet
+ *
+ * Setup Instructions:
+ * 1. Open your Google Sheet ("OGH ORH request") -> Extensions -> Apps Script.
+ * 2. Replace any existing code in Code.gs with this entire file and Save.
+ * 3. Click Deploy -> New deployment -> Select type: Web app.
+ * 4. Set "Execute as" = Me, and "Who has access" = Anyone.
+ * 5. Click Deploy, authorize permissions, and copy the Web App URL.
+ * 6. Paste that Web App URL into the Requests tab (or Settings) in the BLW App.
+ */
+
+const SHEET_NAME = 'Sheet1';
+
+function getOrCreateTrackingColumns_(sheet) {
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim());
+
+  const ensureCol = (title) => {
+    let idx = headers.findIndex(h => h.toLowerCase() === title.toLowerCase());
+    if (idx === -1) {
+      idx = headers.length;
+      headers.push(title);
+      sheet.getRange(1, idx + 1).setValue(title);
+    }
+    return idx + 1; // 1-based column index
+  };
+
+  return {
+    statusCol: ensureCol('Status'),
+    roomsCol: ensureCol('Allotted Rooms'),
+    bookedAtCol: ensureCol('Booked At')
+  };
+}
+
+function formatCellDate_(val, tz) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, tz, 'yyyy-MM-dd');
+  }
+  const str = String(val).trim();
+  // Convert DD-MM-YYYY or DD/MM/YYYY to YYYY-MM-DD
+  const dmy = str.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+  if (dmy) {
+    const d = dmy[1].padStart(2, '0');
+    const m = dmy[2].padStart(2, '0');
+    return `${dmy[3]}-${m}-${d}`;
+  }
+  return str;
+}
+
+function doGet(e) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+    const tz = ss.getSpreadsheetTimeZone();
+    const data = sheet.getDataRange().getValues();
+
+    if (data.length <= 1) {
+      return ContentService
+        .createTextOutput(JSON.stringify({ success: true, requests: [] }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    const headers = data[0].map(h => String(h).trim().toLowerCase());
+    const findCol = (candidates) => {
+      for (let i = 0; i < candidates.length; i++) {
+        const idx = headers.indexOf(candidates[i].toLowerCase());
+        if (idx !== -1) return idx;
+      }
+      return -1;
+    };
+
+    const colMap = {
+      dateFrom: findCol(['date from']),
+      dateTo: findCol(['date to']),
+      building: findCol(['ogh / orh', 'ogh/orh', 'building']),
+      guestName: findCol(['name of guest', 'guest name', 'name']),
+      roomsAsked: findCol(['no. of rooms asked', 'rooms asked', 'rooms']),
+      category: findCol(['on duty / personal / guest', 'category']),
+      referringOfficer: findCol(['referring officer']),
+      rank: findCol(['rank of referring officer', 'rank']),
+      remarks: findCol(['remarks']),
+      status: findCol(['status']),
+      allottedRooms: findCol(['allotted rooms']),
+      bookedAt: findCol(['booked at'])
+    };
+
+    const requests = [];
+    for (let r = 1; r < data.length; r++) {
+      const row = data[r];
+      const guestName = colMap.guestName !== -1 ? String(row[colMap.guestName] || '').trim() : '';
+      const dateFrom = colMap.dateFrom !== -1 ? formatCellDate_(row[colMap.dateFrom], tz) : '';
+      const dateTo = colMap.dateTo !== -1 ? formatCellDate_(row[colMap.dateTo], tz) : '';
+
+      // Skip completely empty rows
+      if (!guestName && !dateFrom && !dateTo) continue;
+
+      const rawStatus = colMap.status !== -1 ? String(row[colMap.status] || '').trim() : '';
+
+      const rawBuilding = colMap.building !== -1 ? String(row[colMap.building] || '').trim() : 'OGH';
+      const normalizedBuilding = /^ogh$/i.test(rawBuilding)
+        ? 'OGH'
+        : /^orh$/i.test(rawBuilding)
+          ? 'ORH'
+          : (rawBuilding || 'OGH');
+
+      requests.push({
+        rowIndex: r + 1, // 1-based sheet row number
+        dateFrom: dateFrom,
+        dateTo: dateTo,
+        building: normalizedBuilding,
+        guestName: guestName,
+        roomsAsked: colMap.roomsAsked !== -1 ? (Number(row[colMap.roomsAsked]) || 1) : 1,
+        category: colMap.category !== -1 ? String(row[colMap.category] || '').trim() : '',
+        referringOfficer: colMap.referringOfficer !== -1 ? String(row[colMap.referringOfficer] || '').trim() : '',
+        rank: colMap.rank !== -1 ? String(row[colMap.rank] || '').trim() : '',
+        remarks: colMap.remarks !== -1 ? String(row[colMap.remarks] || '').trim() : '',
+        status: rawStatus || 'Pending',
+        allottedRooms: colMap.allottedRooms !== -1 ? String(row[colMap.allottedRooms] || '').trim() : '',
+        bookedAt: colMap.bookedAt !== -1 ? String(row[colMap.bookedAt] || '').trim() : ''
+      });
+    }
+
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: true, requests: requests }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doPost(e) {
+  try {
+    const payload = JSON.parse(e.postData.contents || '{}');
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+    const cols = getOrCreateTrackingColumns_(sheet);
+
+    const rowIndex = Number(payload.rowIndex);
+    if (!rowIndex || rowIndex < 2) {
+      throw new Error('Invalid rowIndex provided.');
+    }
+
+    if (payload.action === 'markBooked') {
+      const statusText = payload.status || 'Booked';
+      const roomsText = Array.isArray(payload.allottedRooms)
+        ? payload.allottedRooms.join(', ')
+        : String(payload.allottedRooms || '');
+      const bookedAtText = payload.bookedAt || Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'dd-MM-yyyy HH:mm');
+
+      sheet.getRange(rowIndex, cols.statusCol).setValue(statusText);
+      sheet.getRange(rowIndex, cols.roomsCol).setValue(roomsText);
+      sheet.getRange(rowIndex, cols.bookedAtCol).setValue(bookedAtText);
+
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          success: true,
+          rowIndex: rowIndex,
+          status: statusText,
+          allottedRooms: roomsText,
+          bookedAt: bookedAtText
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    if (payload.action === 'markPending') {
+      sheet.getRange(rowIndex, cols.statusCol).setValue('Pending');
+      sheet.getRange(rowIndex, cols.roomsCol).setValue('');
+      sheet.getRange(rowIndex, cols.bookedAtCol).setValue('');
+
+      return ContentService
+        .createTextOutput(JSON.stringify({ success: true, rowIndex: rowIndex, status: 'Pending' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    throw new Error('Unsupported action: ' + payload.action);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ success: false, error: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}

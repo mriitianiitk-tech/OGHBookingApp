@@ -1,17 +1,22 @@
 import React, { useState } from 'react';
-import { exportToCSV, parseCSVBackup } from '../services/storageService';
+import { exportToCSV, parseCSVBackup, DEFAULT_CARD_SETTINGS, DEFAULT_RANK_PRIORITY } from '../services/storageService';
 import { STORAGE_KEYS } from '../constants/initialRooms';
-import { X, KeyRound, Download, Upload, ShieldCheck, Database, Check } from 'lucide-react';
+import { X, KeyRound, Download, Upload, ShieldCheck, Database, Check, LayoutGrid, ArrowUp, ArrowDown, Plus, RotateCcw, Award } from 'lucide-react';
 
 export default function SettingsModal({
   isOpen,
   onClose,
   rooms = [],
-  onRestoreRooms
+  onRestoreRooms,
+  cardSettings = DEFAULT_CARD_SETTINGS,
+  onUpdateCardSettings,
+  rankPriority = DEFAULT_RANK_PRIORITY,
+  onUpdateRankPriority
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [credUpdated, setCredUpdated] = useState(false);
+  const [newRankInput, setNewRankInput] = useState('');
 
   if (!isOpen) return null;
 
@@ -66,6 +71,173 @@ export default function SettingsModal({
             <X size={20} />
           </button>
         </div>
+
+        {/* Room Matrix Card Display Settings */}
+        {onUpdateCardSettings && (
+          <div style={{ background: 'var(--bg-subtle)', padding: 18, borderRadius: 'var(--radius-sm)', marginBottom: 20 }}>
+            <h4 style={{ fontSize: '0.92rem', fontWeight: 700, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <LayoutGrid size={16} />
+              <span>Room Matrix Card Display</span>
+            </h4>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+              Choose which details are displayed on room cards in the Room Matrix.
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+              {[
+                { key: 'showRoomType', label: 'Show Room Type' },
+                { key: 'showNote', label: 'Show Room Note' },
+                { key: 'showFloor', label: 'Show Floor / Facility' },
+                { key: 'showBeds', label: 'Show Bed Count' },
+                { key: 'showVipBadge', label: 'Show VIP / Guest Badges' },
+                { key: 'showFooter', label: 'Show Card Footer' }
+              ].map(item => (
+                <label
+                  key={item.key}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: '0.84rem',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    background: 'var(--bg-surface)',
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--card-border)'
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={Boolean(cardSettings[item.key])}
+                    onChange={(e) => onUpdateCardSettings({ ...cardSettings, [item.key]: e.target.checked })}
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Request Rank Priority Order */}
+        {onUpdateRankPriority && (
+          <div style={{ background: 'var(--bg-subtle)', padding: 18, borderRadius: 'var(--radius-sm)', marginBottom: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ fontSize: '0.92rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                <Award size={16} />
+                <span>Request Rank Priority Order (Highest to Lowest)</span>
+              </h4>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onUpdateRankPriority([...DEFAULT_RANK_PRIORITY])}
+                title="Reset rank priority to default"
+              >
+                <RotateCcw size={13} />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+              Used when sorting requests by Rank Priority in the Requests tab.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+              {rankPriority.map((rankName, idx) => (
+                <div
+                  key={`${rankName}_${idx}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--card-border)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '6px 10px',
+                    fontSize: '0.84rem',
+                    fontWeight: 600
+                  }}
+                >
+                  <span>
+                    <span style={{ color: 'var(--primary)', marginRight: 8 }}>#{idx + 1}</span>
+                    {rankName}
+                  </span>
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm btn-icon-only"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        const next = [...rankPriority];
+                        [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                        onUpdateRankPriority(next);
+                      }}
+                      title="Move up"
+                    >
+                      <ArrowUp size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm btn-icon-only"
+                      disabled={idx === rankPriority.length - 1}
+                      onClick={() => {
+                        const next = [...rankPriority];
+                        [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                        onUpdateRankPriority(next);
+                      }}
+                      title="Move down"
+                    >
+                      <ArrowDown size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm btn-icon-only"
+                      onClick={() => {
+                        onUpdateRankPriority(rankPriority.filter((_, i) => i !== idx));
+                      }}
+                      title="Remove rank"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Add custom rank (e.g., PHOD, GM, CRB)"
+                value={newRankInput}
+                onChange={(e) => setNewRankInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const trimmed = newRankInput.trim();
+                    if (trimmed && !rankPriority.some(r => r.toLowerCase() === trimmed.toLowerCase())) {
+                      onUpdateRankPriority([...rankPriority, trimmed]);
+                      setNewRankInput('');
+                    }
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const trimmed = newRankInput.trim();
+                  if (trimmed && !rankPriority.some(r => r.toLowerCase() === trimmed.toLowerCase())) {
+                    onUpdateRankPriority([...rankPriority, trimmed]);
+                    setNewRankInput('');
+                  }
+                }}
+              >
+                <Plus size={14} />
+                <span>Add</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Change Credentials */}
         <div style={{ background: 'var(--bg-subtle)', padding: 18, borderRadius: 'var(--radius-sm)', marginBottom: 20 }}>

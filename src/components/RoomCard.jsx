@@ -1,7 +1,16 @@
 import React from 'react';
 import { Crown, Wrench, Clock, CalendarClock, UserCheck } from 'lucide-react';
 
-export default function RoomCard({ room, displayPreference, onClick }) {
+export default function RoomCard({ room, displayPreference, cardSettings = {}, onClick }) {
+  const {
+    showNote = true,
+    showRoomType = true,
+    showFloor = true,
+    showBeds = true,
+    showVipBadge = true,
+    showFooter = true
+  } = cardSettings;
+
   const now = new Date();
 
   // Find currently active booking
@@ -69,12 +78,26 @@ export default function RoomCard({ room, displayPreference, onClick }) {
     secondaryText = activeBooking?.name || activeBooking?.purpose || 'Out of order';
   } else {
     // Vacant
-    primaryText = room.type || 'Vacant';
-    secondaryText = room.note ? `${room.floor} Fl • ${room.note}` : `${room.floor || 'Ground'} Floor • ${room.beds || 2} Beds`;
+    const floorLabel = ['Ground', 'First', 'Second', 'Third'].includes(room.floor)
+      ? `${room.floor} Fl`
+      : (room.floor || 'Ground Fl');
+    primaryText = showRoomType ? (room.type || 'Vacant') : 'Vacant';
+
+    const secondaryParts = [];
+    if (showFloor && floorLabel) secondaryParts.push(floorLabel);
+    if (showNote && room.note) {
+      secondaryParts.push(room.note);
+    } else if (showBeds) {
+      secondaryParts.push(`${room.beds || 2} Beds`);
+    }
+    secondaryText = secondaryParts.join(' • ');
   }
 
-  const isVVIP = room.id === '13' || (room.type || '').includes('VVIP');
-  const isVIP = (room.type || '').includes('VIP') && !isVVIP;
+  const tags = Array.isArray(room.tags) ? room.tags : [];
+  const hasTag = (needle) => tags.some(t => t.toLowerCase() === needle.toLowerCase());
+  const isVVIP = room.id === '13' || (room.type || '').includes('VVIP') || hasTag('VVIP');
+  const isVIP = ((room.type || '').includes('VIP') || hasTag('VIP')) && !isVVIP;
+  const isGuestRoom = (room.type || '').toLowerCase() === 'guest' || hasTag('Guest');
 
   return (
     <div 
@@ -88,16 +111,22 @@ export default function RoomCard({ room, displayPreference, onClick }) {
       {/* Top Header Row: Room Number & Quick Status / VIP Badges */}
       <div className="card-top-row">
         <div className="room-id-badge">
-          <span className="room-num">{room.id}</span>
-          {isVVIP ? (
-            <span className="vip-crown-pill vvip" title="VVIP Suite">
-              <Crown size={10} /> VVIP
-            </span>
-          ) : isVIP ? (
-            <span className="vip-crown-pill vip" title="VIP Suite">
-              <Crown size={10} /> VIP
-            </span>
-          ) : null}
+          <span className={`room-num ${String(room.id || '').length > 3 ? 'long-id' : ''}`}>{room.id}</span>
+          {showVipBadge && (
+            isVVIP ? (
+              <span className="vip-crown-pill vvip" title="VVIP Suite">
+                <Crown size={10} /> VVIP
+              </span>
+            ) : isVIP ? (
+              <span className="vip-crown-pill vip" title="VIP Suite">
+                <Crown size={10} /> VIP
+              </span>
+            ) : isGuestRoom ? (
+              <span className="vip-crown-pill guest" title="Guest Suite">
+                Guest
+              </span>
+            ) : null
+          )}
         </div>
 
         <div className="card-status-pill">
@@ -125,35 +154,39 @@ export default function RoomCard({ room, displayPreference, onClick }) {
         <div className="primary-title" title={primaryText}>
           {primaryText}
         </div>
-        <div className="secondary-subtitle" title={secondaryText}>
-          {secondaryText}
-        </div>
+        {secondaryText && (
+          <div className="secondary-subtitle" title={secondaryText}>
+            {secondaryText}
+          </div>
+        )}
       </div>
 
       {/* Bottom Footer Row: Schedule indicators */}
-      <div className="card-bottom-row">
-        {status === 'occupied' && activeBooking?.checkOut && (
-          <span className="footer-checkout" title={`Checkout: ${formatShortTime(activeBooking.checkOut)}`}>
-            Out: {formatShortTime(activeBooking.checkOut)}
-          </span>
-        )}
-        {status === 'upcoming-24h' && (
-          <span className="footer-upcoming-guest">
-            {nextBooking.reference ? `Ref: ${nextBooking.reference}` : 'Confirmed Allotment'}
-          </span>
-        )}
-        {status === 'vacant' && futureBookingsCount > 0 && (
-          <span className="footer-future-count">
-            <CalendarClock size={10} /> {futureBookingsCount} future
-          </span>
-        )}
-        {status === 'vacant' && futureBookingsCount === 0 && (
-          <span className="footer-available-hint">Ready to allot</span>
-        )}
-        {status === 'blocked' && (
-          <span className="footer-checkout">Service hold</span>
-        )}
-      </div>
+      {showFooter && (
+        <div className="card-bottom-row">
+          {status === 'occupied' && activeBooking?.checkOut && (
+            <span className="footer-checkout" title={`Checkout: ${formatShortTime(activeBooking.checkOut)}`}>
+              Out: {formatShortTime(activeBooking.checkOut)}
+            </span>
+          )}
+          {status === 'upcoming-24h' && (
+            <span className="footer-upcoming-guest">
+              {nextBooking.reference ? `Ref: ${nextBooking.reference}` : 'Confirmed Allotment'}
+            </span>
+          )}
+          {status === 'vacant' && futureBookingsCount > 0 && (
+            <span className="footer-future-count">
+              <CalendarClock size={10} /> {futureBookingsCount} future
+            </span>
+          )}
+          {status === 'vacant' && futureBookingsCount === 0 && (
+            <span className="footer-available-hint">Ready to allot</span>
+          )}
+          {status === 'blocked' && (
+            <span className="footer-checkout">Service hold</span>
+          )}
+        </div>
+      )}
     </div>
   );
 }

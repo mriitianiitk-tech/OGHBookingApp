@@ -6,9 +6,12 @@ export default function MultiRoomModal({
   isOpen,
   onClose,
   rooms = [],
+  buildings = ['OGH', 'ORH'],
   currentBuilding = 'OGH',
-  onSaveMultiBookings
+  onSaveMultiBookings,
+  initialRequestData = null
 }) {
+  const [targetBuilding, setTargetBuilding] = useState(currentBuilding);
   const [formData, setFormData] = useState({
     category: 'On Duty',
     name: '',
@@ -25,24 +28,39 @@ export default function MultiRoomModal({
 
   useEffect(() => {
     if (isOpen) {
-      const now = new Date();
-      const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-      const tmrw = new Date(now.getTime() + 24 * 60 * 60 * 1000 - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+      if (initialRequestData) {
+        setTargetBuilding(initialRequestData.building || currentBuilding);
+        setFormData({
+          category: initialRequestData.category || 'Guest',
+          name: initialRequestData.name || '',
+          reference: initialRequestData.reference || '',
+          mobile: initialRequestData.mobile || '',
+          place: initialRequestData.place || '',
+          arrivalFrom: initialRequestData.arrivalFrom || '',
+          checkIn: initialRequestData.checkIn || '',
+          checkOut: initialRequestData.checkOut || ''
+        });
+      } else {
+        setTargetBuilding(currentBuilding);
+        const now = new Date();
+        const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        const tmrw = new Date(now.getTime() + 24 * 60 * 60 * 1000 - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-      setFormData({
-        category: 'On Duty',
-        name: '',
-        reference: '',
-        mobile: '',
-        place: '',
-        arrivalFrom: '',
-        checkIn: localNow,
-        checkOut: tmrw
-      });
+        setFormData({
+          category: 'On Duty',
+          name: '',
+          reference: '',
+          mobile: '',
+          place: '',
+          arrivalFrom: '',
+          checkIn: localNow,
+          checkOut: tmrw
+        });
+      }
       setSelectedRoomIds([]);
       setErrorMessage('');
     }
-  }, [isOpen]);
+  }, [isOpen, initialRequestData, currentBuilding]);
 
   if (!isOpen) return null;
 
@@ -57,7 +75,7 @@ export default function MultiRoomModal({
     if (isNaN(start) || isNaN(end) || start >= end) return [];
 
     return rooms.filter(r => {
-      if (r.building !== currentBuilding) return false;
+      if (r.building !== targetBuilding) return false;
       // Check if room has any overlap
       const hasConflict = (r.bookings || []).some(b => {
         const bStart = new Date(b.checkIn).getTime();
@@ -86,6 +104,13 @@ export default function MultiRoomModal({
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    const start = new Date(formData.checkIn).getTime();
+    const end = new Date(formData.checkOut).getTime();
+    if (isNaN(start) || isNaN(end) || start >= end) {
+      setErrorMessage('Check-out time must be after check-in time.');
+      return;
+    }
+
     if (selectedRoomIds.length === 0) {
       setErrorMessage('Please select at least one available room.');
       return;
@@ -95,12 +120,12 @@ export default function MultiRoomModal({
       ...formData,
       name: isMaintenance ? 'Maintenance' : formData.name,
       roomId,
-      building: currentBuilding,
+      building: targetBuilding,
       checkIn: new Date(formData.checkIn).toISOString(),
       checkOut: new Date(formData.checkOut).toISOString()
     }));
 
-    onSaveMultiBookings(bookingsToCreate);
+    onSaveMultiBookings(bookingsToCreate, initialRequestData);
     onClose();
   };
 
@@ -110,12 +135,37 @@ export default function MultiRoomModal({
         <div className="modal-header">
           <h2>
             <Users size={20} />
-            <span>Multi-Room Delegation Booking ({currentBuilding})</span>
+            <span>
+              {initialRequestData ? `Quick Book Request (${targetBuilding})` : `Multi-Room Delegation Booking (${targetBuilding})`}
+            </span>
           </h2>
           <button className="btn-close" onClick={onClose}>
             <X size={20} />
           </button>
         </div>
+
+        {initialRequestData && (
+          <div style={{
+            background: 'var(--primary-glow)',
+            border: '1px solid var(--primary)',
+            borderRadius: 'var(--radius-sm)',
+            padding: '10px 14px',
+            marginBottom: 14,
+            fontSize: '0.84rem'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontWeight: 700, color: 'var(--primary)' }}>
+              <span>Rooms Requested: {initialRequestData.roomsAsked} ({targetBuilding})</span>
+              <span>
+                Times: {initialRequestData.detectedCheckIn ? 'Auto-detected Check-in' : 'Default Check-in'} / {initialRequestData.detectedCheckOut ? 'Auto-detected Check-out' : 'Default Check-out'} (editable below)
+              </span>
+            </div>
+            {initialRequestData.remarks && (
+              <div style={{ marginTop: 4, color: 'var(--text-main)', fontSize: '0.8rem' }}>
+                <strong>Remarks:</strong> {initialRequestData.remarks}
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           {/* Guest Details */}
@@ -125,6 +175,21 @@ export default function MultiRoomModal({
             </h4>
 
             <div className="form-row">
+              <div className="form-group">
+                <label>Building</label>
+                <select
+                  className="form-select"
+                  value={targetBuilding}
+                  onChange={(e) => {
+                    setTargetBuilding(e.target.value);
+                    setSelectedRoomIds([]);
+                  }}
+                >
+                  {Array.from(new Set([...buildings, targetBuilding].filter(Boolean))).map(b => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
               <div className="form-group">
                 <label>Category</label>
                 <select 

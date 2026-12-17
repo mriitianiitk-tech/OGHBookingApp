@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import RoomCard from './RoomCard';
 import { 
   Building, 
@@ -7,31 +7,60 @@ import {
   Search, 
   Users, 
   FileSpreadsheet,
-  CheckCircle2,
-  XCircle,
-  Clock,
+  SlidersHorizontal,
+  ChevronDown,
   Wrench,
-  X
+  X,
+  Building2
 } from 'lucide-react';
 
 export default function RoomGrid({
   rooms = [],
+  buildings = ['OGH', 'ORH'],
   currentBuilding = 'OGH',
+  cardSettings = {},
+  onUpdateCardSettings,
   onSwitchBuilding,
   onOpenBookingModal,
   onOpenAllotmentModal,
   onOpenMultiBookModal,
   onOpenSearchModal,
   onOpenTimelineModal,
-  onOpenReportsModal
+  onOpenReportsModal,
+  onOpenRoomManagerModal
 }) {
   const [displayPreference, setDisplayPreference] = useState('name');
   const [filterType, setFilterType] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const toolsRef = useRef(null);
+  const filterRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (toolsRef.current && !toolsRef.current.contains(e.target)) {
+        setToolsOpen(false);
+      }
+      if (filterRef.current && !filterRef.current.contains(e.target)) {
+        setFilterOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (filterType !== 'all' ? 1 : 0) +
+    (displayPreference !== 'name' ? 1 : 0);
 
   const now = new Date();
-  const buildingRooms = rooms.filter(r => r.building === currentBuilding);
+  const visibleRooms = rooms.filter(r => !r.hiddenInMatrix);
+  const buildingRooms = visibleRooms.filter(r => r.building === currentBuilding);
 
   // Compute live room status counts for current building
   let vacantCount = 0;
@@ -69,9 +98,11 @@ export default function RoomGrid({
 
   // Filter rooms based on type, status pill, and search query
   const filteredRooms = buildingRooms.filter(room => {
-    // 1. Room Type Filter
-    if (filterType === 'vip' && !room.type.includes('VIP')) return false;
-    if (filterType === '4bedded' && !room.type.includes('4-Bedded')) return false;
+    // 1. Room Type / Tag Filter
+    const roomTags = Array.isArray(room.tags) ? room.tags.map(t => t.toLowerCase()) : [];
+    if (filterType === 'vip' && !(room.type || '').includes('VIP') && !roomTags.includes('vip') && !roomTags.includes('vvip')) return false;
+    if (filterType === 'guest' && (room.type || '').toLowerCase() !== 'guest' && !roomTags.includes('guest')) return false;
+    if (filterType === '4bedded' && !(room.type || '').includes('4-Bedded') && !roomTags.includes('4-bedded')) return false;
     if (filterType === 'ground' && room.floor !== 'Ground') return false;
 
     // 2. Status Pill Filter (vacant / occupied / upcoming / blocked)
@@ -123,180 +154,283 @@ export default function RoomGrid({
 
   return (
     <div className="room-grid-wrapper">
-      {/* Row 1: Building Selector & Action Buttons */}
-      <div className="clean-top-bar">
-        {/* Segmented Building Switcher */}
-        <div className="segmented-tabs">
-          <button 
-            className={`segmented-tab ${currentBuilding === 'OGH' ? 'active' : ''}`}
-            onClick={() => onSwitchBuilding('OGH')}
+      {/* Row 2 (Single Compact Row): Building Switcher + Tools Dropdown + Filter Dropdown + Search Toggle */}
+      <div className="clean-top-bar single-row-bar">
+        {/* Dynamic Building / Rest House Switcher */}
+        {buildings.length <= 2 ? (
+          <div className="segmented-tabs compact-tabs">
+            {buildings.map(b => (
+              <button 
+                key={b}
+                className={`segmented-tab ${currentBuilding === b ? 'active' : ''}`}
+                onClick={() => onSwitchBuilding(b)}
+              >
+                <Building size={14} />
+                <span>{b} <span className="tab-count">({visibleRooms.filter(r => r.building === b).length})</span></span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <select
+            className="custom-select-compact"
+            style={{ fontWeight: 700, maxWidth: '175px' }}
+            value={currentBuilding}
+            onChange={(e) => onSwitchBuilding(e.target.value)}
+            title="Select Rest House / Location"
           >
-            <Building size={15} />
-            <span>OGH <span className="tab-count">({rooms.filter(r => r.building === 'OGH').length})</span></span>
-          </button>
-          <button 
-            className={`segmented-tab ${currentBuilding === 'ORH' ? 'active' : ''}`}
-            onClick={() => onSwitchBuilding('ORH')}
-          >
-            <Building size={15} />
-            <span>ORH <span className="tab-count">({rooms.filter(r => r.building === 'ORH').length})</span></span>
-          </button>
-        </div>
+            {buildings.map(b => (
+              <option key={b} value={b}>
+                {b} ({visibleRooms.filter(r => r.building === b).length})
+              </option>
+            ))}
+          </select>
+        )}
 
-        {/* Action Buttons Toolbar */}
-        <div className="clean-action-toolbar">
-          <button 
-            className="btn btn-accent btn-sm" 
-            onClick={onOpenAllotmentModal}
-            title="Launch Smart Auto Allotment Engine"
-          >
-            <Sparkles size={14} />
-            <span>Auto-Allot</span>
-          </button>
+        {/* Right Controls: Tools Dropdown, Filter Dropdown, Search Toggle */}
+        <div className="compact-controls-group">
+          {/* Tools Dropdown */}
+          <div className="dropdown-anchor" ref={toolsRef}>
+            <button
+              type="button"
+              className={`btn btn-primary btn-sm ${toolsOpen ? 'active' : ''}`}
+              onClick={() => { setToolsOpen(prev => !prev); setFilterOpen(false); }}
+            >
+              <Wrench size={14} />
+              <span>Tools</span>
+              <ChevronDown size={13} />
+            </button>
 
-          <button 
-            className="btn btn-primary btn-sm" 
-            onClick={onOpenMultiBookModal}
-            title="Book multiple rooms for delegation or group"
-          >
-            <Users size={14} />
-            <span>Multi-Room</span>
-          </button>
+            {toolsOpen && (
+              <div className="dropdown-popover right">
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenAllotmentModal(); setToolsOpen(false); }}
+                >
+                  <Sparkles size={14} color="#7c3aed" />
+                  <span>Auto-Allot</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenMultiBookModal(); setToolsOpen(false); }}
+                >
+                  <Users size={14} color="var(--primary)" />
+                  <span>Multi-Room</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenSearchModal(); setToolsOpen(false); }}
+                >
+                  <Search size={14} />
+                  <span>Vacancy Search</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenTimelineModal(); setToolsOpen(false); }}
+                >
+                  <CalendarRange size={14} />
+                  <span>Timeline</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenReportsModal(); setToolsOpen(false); }}
+                >
+                  <FileSpreadsheet size={14} />
+                  <span>Reports</span>
+                </button>
+                <div className="dropdown-divider" />
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenRoomManagerModal(); setToolsOpen(false); }}
+                >
+                  <Building2 size={14} color="var(--primary)" />
+                  <span>Room Manager</span>
+                </button>
+              </div>
+            )}
+          </div>
 
-          <button 
-            className="btn btn-secondary btn-sm" 
-            onClick={onOpenSearchModal}
-            title="Find vacant rooms by date interval"
+          {/* Filter Dropdown */}
+          <div className="dropdown-anchor" ref={filterRef}>
+            <button
+              type="button"
+              className={`btn btn-secondary btn-sm ${activeFilterCount > 0 ? 'filter-active-btn' : ''}`}
+              onClick={() => { setFilterOpen(prev => !prev); setToolsOpen(false); }}
+            >
+              <SlidersHorizontal size={14} />
+              <span>Filter</span>
+              {activeFilterCount > 0 && (
+                <span className="filter-count-dot">{activeFilterCount}</span>
+              )}
+              <ChevronDown size={13} />
+            </button>
+
+            {filterOpen && (
+              <div className="dropdown-popover right filter-popover">
+                <div className="filter-popover-section">
+                  <div className="filter-popover-label">Status</div>
+                  <div className="filter-chips-wrap">
+                    <button
+                      type="button"
+                      className={`filter-mini-chip ${statusFilter === 'all' ? 'active' : ''}`}
+                      onClick={() => setStatusFilter('all')}
+                    >
+                      All ({buildingRooms.length})
+                    </button>
+                    <button
+                      type="button"
+                      className={`filter-mini-chip vacant ${statusFilter === 'vacant' ? 'active' : ''}`}
+                      onClick={() => setStatusFilter(statusFilter === 'vacant' ? 'all' : 'vacant')}
+                    >
+                      Vacant ({vacantCount})
+                    </button>
+                    <button
+                      type="button"
+                      className={`filter-mini-chip occupied ${statusFilter === 'occupied' ? 'active' : ''}`}
+                      onClick={() => setStatusFilter(statusFilter === 'occupied' ? 'all' : 'occupied')}
+                    >
+                      Occupied ({occupiedCount})
+                    </button>
+                    <button
+                      type="button"
+                      className={`filter-mini-chip upcoming ${statusFilter === 'upcoming' ? 'active' : ''}`}
+                      onClick={() => setStatusFilter(statusFilter === 'upcoming' ? 'all' : 'upcoming')}
+                    >
+                      In 24h ({upcoming24hCount})
+                    </button>
+                    {blockedCount > 0 && (
+                      <button
+                        type="button"
+                        className={`filter-mini-chip ${statusFilter === 'blocked' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter(statusFilter === 'blocked' ? 'all' : 'blocked')}
+                      >
+                        Maint ({blockedCount})
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="filter-popover-section">
+                  <div className="filter-popover-label">Room Type</div>
+                  <select
+                    className="form-select"
+                    style={{ padding: '6px 10px', fontSize: '0.82rem' }}
+                    value={filterType}
+                    onChange={(e) => setFilterType(e.target.value)}
+                  >
+                    <option value="all">All Types</option>
+                    <option value="vip">VIP / VVIP</option>
+                    <option value="guest">Guest</option>
+                    <option value="4bedded">4-Bedded</option>
+                    <option value="ground">Ground Floor</option>
+                  </select>
+                </div>
+
+                <div className="filter-popover-section">
+                  <div className="filter-popover-label">Card Display</div>
+                  <select
+                    className="form-select"
+                    style={{ padding: '6px 10px', fontSize: '0.82rem' }}
+                    value={displayPreference}
+                    onChange={(e) => setDisplayPreference(e.target.value)}
+                  >
+                    <option value="name">Guest Name</option>
+                    <option value="ref">Reference</option>
+                  </select>
+                  {onUpdateCardSettings && (
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        marginTop: 4,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={cardSettings.showNote !== false}
+                        onChange={(e) =>
+                          onUpdateCardSettings({ ...cardSettings, showNote: e.target.checked })
+                        }
+                      />
+                      <span>Show Room Note</span>
+                    </label>
+                  )}
+                </div>
+
+                {activeFilterCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ width: '100%', marginTop: 4 }}
+                    onClick={() => {
+                      setStatusFilter('all');
+                      setFilterType('all');
+                      setDisplayPreference('name');
+                    }}
+                  >
+                    Reset Filters
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Search Toggle Button */}
+          <button
+            type="button"
+            className={`btn btn-sm btn-icon-only ${searchOpen || searchQuery ? 'btn-accent' : 'btn-secondary'}`}
+            onClick={() => setSearchOpen(prev => !prev)}
+            title="Search room or guest"
           >
             <Search size={14} />
-            <span>Vacancy</span>
-          </button>
-
-          <button 
-            className="btn btn-secondary btn-sm" 
-            onClick={onOpenTimelineModal}
-            title="View 14-day interactive Gantt timeline"
-          >
-            <CalendarRange size={14} />
-            <span>Timeline</span>
-          </button>
-
-          <button 
-            className="btn btn-secondary btn-sm" 
-            onClick={onOpenReportsModal}
-            title="Generate official occupancy register and allotment slips"
-          >
-            <FileSpreadsheet size={14} />
-            <span>Reports</span>
           </button>
         </div>
       </div>
 
-      {/* Row 2: Unified Interactive Status KPI Strip & Sleek Search Bar */}
-      <div className="clean-controls-bar">
-        {/* Interactive Status KPI Filter Chips */}
-        <div className="status-chips-strip">
-          <button 
-            className={`status-chip all ${statusFilter === 'all' ? 'active' : ''}`}
-            onClick={() => setStatusFilter('all')}
-            title="Show all rooms"
-          >
-            <span>All</span>
-            <span className="chip-badge">{buildingRooms.length}</span>
-          </button>
-
-          <button 
-            className={`status-chip vacant ${statusFilter === 'vacant' ? 'active' : ''}`}
-            onClick={() => setStatusFilter(statusFilter === 'vacant' ? 'all' : 'vacant')}
-            title="Click to filter Vacant rooms"
-          >
-            <CheckCircle2 size={13} />
-            <span>Vacant</span>
-            <span className="chip-badge">{vacantCount}</span>
-          </button>
-
-          <button 
-            className={`status-chip occupied ${statusFilter === 'occupied' ? 'active' : ''}`}
-            onClick={() => setStatusFilter(statusFilter === 'occupied' ? 'all' : 'occupied')}
-            title="Click to filter Occupied rooms"
-          >
-            <XCircle size={13} />
-            <span>Occupied</span>
-            <span className="chip-badge">{occupiedCount}</span>
-          </button>
-
-          <button 
-            className={`status-chip upcoming ${statusFilter === 'upcoming' ? 'active' : ''}`}
-            onClick={() => setStatusFilter(statusFilter === 'upcoming' ? 'all' : 'upcoming')}
-            title="Click to filter rooms arriving within 24h"
-          >
-            <Clock size={13} />
-            <span>In 24h</span>
-            <span className="chip-badge">{upcoming24hCount}</span>
-          </button>
-
-          {blockedCount > 0 && (
-            <button 
-              className={`status-chip blocked ${statusFilter === 'blocked' ? 'active' : ''}`}
-              onClick={() => setStatusFilter(statusFilter === 'blocked' ? 'all' : 'blocked')}
-              title="Click to filter Maintenance rooms"
-            >
-              <Wrench size={13} />
-              <span>Maint</span>
-              <span className="chip-badge">{blockedCount}</span>
-            </button>
-          )}
-        </div>
-
-        {/* Sleek Search & Filters */}
-        <div className="clean-search-filters">
-          {/* Sleek Pill Search Box */}
-          <div className="search-pill-box">
+      {/* Expandable Search Input (only shown when Search button is toggled) */}
+      {(searchOpen || searchQuery) && (
+        <div className="expandable-search-row">
+          <div className="search-pill-box" style={{ width: '100%' }}>
             <Search size={14} className="search-pill-icon" />
-            <input 
-              type="text" 
-              className="search-pill-input" 
-              placeholder="Search room, guest..." 
+            <input
+              type="text"
+              className="search-pill-input"
+              placeholder="Search room, guest, reference..."
+              autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
-            {searchQuery && (
-              <button 
-                type="button" 
-                className="search-pill-clear" 
+            {searchQuery ? (
+              <button
+                type="button"
+                className="search-pill-clear"
                 onClick={() => setSearchQuery('')}
                 title="Clear search"
               >
                 <X size={13} />
               </button>
+            ) : (
+              <button
+                type="button"
+                className="search-pill-clear"
+                onClick={() => setSearchOpen(false)}
+                title="Close search"
+              >
+                <X size={13} />
+              </button>
             )}
           </div>
-
-          {/* Room Type Selector */}
-          <select 
-            className="custom-select-compact" 
-            value={filterType} 
-            onChange={(e) => setFilterType(e.target.value)}
-            title="Filter by Room Type"
-          >
-            <option value="all">All Types</option>
-            <option value="vip">VIP / VVIP</option>
-            <option value="4bedded">4-Bedded</option>
-            <option value="ground">Ground Floor</option>
-          </select>
-
-          {/* Display Preference Selector */}
-          <select 
-            className="custom-select-compact display-select" 
-            value={displayPreference} 
-            onChange={(e) => setDisplayPreference(e.target.value)}
-            title="Display Preference"
-          >
-            <option value="name">Guest Name</option>
-            <option value="ref">Reference</option>
-          </select>
         </div>
-      </div>
+      )}
 
       {/* Compact Room Grid */}
       <div className="room-grid-compact">
@@ -305,6 +439,7 @@ export default function RoomGrid({
             key={`${room.building}_${room.id}`}
             room={room}
             displayPreference={displayPreference}
+            cardSettings={cardSettings}
             onClick={onOpenBookingModal}
           />
         ))}
@@ -312,15 +447,33 @@ export default function RoomGrid({
 
       {filteredRooms.length === 0 && (
         <div className="empty-rooms-state">
-          No rooms match the selected criteria.
-          {statusFilter !== 'all' && (
-            <button 
-              className="btn btn-secondary btn-sm" 
-              style={{ display: 'inline-block', marginLeft: 10 }}
-              onClick={() => { setStatusFilter('all'); setFilterType('all'); setSearchQuery(''); }}
-            >
-              Reset Filters
-            </button>
+          {buildingRooms.length === 0 ? (
+            <>
+              <div>No rooms configured yet for <strong>{currentBuilding}</strong>.</div>
+              {onOpenRoomManagerModal && (
+                <button
+                  className="btn btn-primary btn-sm"
+                  style={{ marginTop: 10 }}
+                  onClick={onOpenRoomManagerModal}
+                >
+                  <Building2 size={14} />
+                  <span>Add Rooms in Room Manager</span>
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              No rooms match the selected criteria.
+              {statusFilter !== 'all' && (
+                <button 
+                  className="btn btn-secondary btn-sm" 
+                  style={{ display: 'inline-block', marginLeft: 10 }}
+                  onClick={() => { setStatusFilter('all'); setFilterType('all'); setSearchQuery(''); }}
+                >
+                  Reset Filters
+                </button>
+              )}
+            </>
           )}
         </div>
       )}

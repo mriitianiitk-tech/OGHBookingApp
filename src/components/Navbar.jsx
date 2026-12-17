@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Building2, 
   RotateCw, 
@@ -6,65 +6,130 @@ import {
   Sun, 
   Settings, 
   LogOut,
-  Smartphone
+  Smartphone,
+  LayoutGrid,
+  ClipboardList,
+  MoreVertical,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ChevronDown
 } from 'lucide-react';
 
 export default function Navbar({
-  currentBuilding,
-  onSwitchBuilding,
+  activeTab,
+  onSwitchTab,
+  pendingRequestsCount = 0,
   theme,
   onToggleTheme,
   lastSyncTime,
   isSyncing,
-  onForceSync,
+  onPullSync,
+  onPushSync,
   onOpenSettings,
   onLogout,
   onInstallPwa,
   canInstallPwa
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [syncMenuOpen, setSyncMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  const syncRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) {
+        setMenuOpen(false);
+      }
+      if (syncRef.current && !syncRef.current.contains(e.target)) {
+        setSyncMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   return (
     <header className="app-header">
       <div className="brand-section">
-        <div className="brand-icon">
-          <Building2 size={22} />
+        <div className="brand-icon" title="BLW Accommodation">
+          <Building2 size={18} />
         </div>
-        <div>
+        <div className="brand-text-desktop">
           <div className="brand-title">
             <span>BLW Accommodation</span>
-            <span className="version-pill">v3.0</span>
-          </div>
-          <div className="brand-subtitle">
-            Smart Guest House & Rest House Management
           </div>
         </div>
       </div>
 
-      <div className="nav-actions">
-        {/* Supabase Realtime Sync Badge */}
-        <div className="sync-badge" title="Supabase Cloud Synchronization">
-          <span className={`sync-dot ${isSyncing ? 'syncing' : ''}`} />
-          <span className="sync-text">{isSyncing ? 'Syncing...' : lastSyncTime ? `Synced: ${lastSyncTime}` : 'Cloud Live'}</span>
-          <button 
-            className="btn-close" 
-            onClick={onForceSync} 
-            title="Force Cloud Sync"
-            style={{ padding: '2px', marginLeft: '4px' }}
+      {/* Integrated Top-Level View Switcher */}
+      <div className="main-view-tabs">
+        <button
+          className={`main-view-tab ${activeTab === 'rooms' ? 'active' : ''}`}
+          onClick={() => onSwitchTab('rooms')}
+        >
+          <LayoutGrid size={14} />
+          <span>Room Matrix</span>
+        </button>
+        <button
+          className={`main-view-tab ${activeTab === 'requests' ? 'active' : ''}`}
+          onClick={() => onSwitchTab('requests')}
+        >
+          <ClipboardList size={14} />
+          <span>Requests</span>
+          {pendingRequestsCount > 0 && (
+            <span className="main-tab-badge">{pendingRequestsCount}</span>
+          )}
+        </button>
+      </div>
+
+      {/* Desktop Utility Actions */}
+      <div className="nav-actions nav-actions-desktop">
+        <div className="dropdown-anchor" ref={syncRef}>
+          <button
+            type="button"
+            className="sync-badge sync-badge-btn"
+            onClick={() => setSyncMenuOpen(prev => !prev)}
+            title={lastSyncTime ? `Synced at ${lastSyncTime} — Choose Pull or Push` : 'Cloud Sync Options'}
           >
-            <RotateCw size={13} className={isSyncing ? 'animate-spin' : ''} />
+            <span className={`sync-dot ${isSyncing ? 'syncing' : ''}`} />
+            <span className="sync-text">{isSyncing ? 'Syncing...' : lastSyncTime ? lastSyncTime : 'Live'}</span>
+            {isSyncing ? <RotateCw size={12} className="animate-spin" /> : <ChevronDown size={12} />}
           </button>
+
+          {syncMenuOpen && (
+            <div className="dropdown-popover right">
+              <button
+                type="button"
+                className="dropdown-item"
+                disabled={isSyncing}
+                onClick={() => { onPullSync(); setSyncMenuOpen(false); }}
+              >
+                <ArrowDownToLine size={14} color="var(--primary)" />
+                <span>Pull from Cloud (Down)</span>
+              </button>
+              <button
+                type="button"
+                className="dropdown-item"
+                disabled={isSyncing}
+                onClick={() => { onPushSync(); setSyncMenuOpen(false); }}
+              >
+                <ArrowUpFromLine size={14} color="#10b981" />
+                <span>Push to Cloud (Up)</span>
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* PWA Android Install Button */}
-        <button 
-          className={`btn btn-secondary btn-icon-mobile ${canInstallPwa ? 'install-highlight' : ''}`}
-          onClick={onInstallPwa}
-          title="Install App on Android / Device"
-        >
-          <Smartphone size={15} />
-          <span className="btn-label-desktop">Install App</span>
-        </button>
+        {canInstallPwa && (
+          <button 
+            className="btn btn-secondary btn-icon-only install-highlight"
+            onClick={onInstallPwa}
+            title="Install App on Device"
+          >
+            <Smartphone size={15} />
+          </button>
+        )}
 
-        {/* Light / Dark Mode Toggle */}
         <button 
           className="btn btn-secondary btn-icon-only" 
           onClick={onToggleTheme}
@@ -73,17 +138,14 @@ export default function Navbar({
           {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
         </button>
 
-        {/* Settings */}
         <button 
-          className="btn btn-secondary btn-icon-mobile" 
+          className="btn btn-secondary btn-icon-only" 
           onClick={onOpenSettings}
           title="Settings & Backups"
         >
           <Settings size={15} />
-          <span className="btn-label-desktop">Settings</span>
         </button>
 
-        {/* Logout */}
         <button 
           className="btn btn-danger btn-sm btn-icon-only" 
           onClick={onLogout}
@@ -91,6 +153,84 @@ export default function Navbar({
         >
           <LogOut size={15} />
         </button>
+      </div>
+
+      {/* Mobile Compact Menu Button */}
+      <div className="nav-menu-mobile" ref={menuRef}>
+        <button
+          type="button"
+          className="btn btn-secondary btn-icon-only"
+          onClick={() => setMenuOpen(prev => !prev)}
+          title="Menu"
+        >
+          <MoreVertical size={16} />
+        </button>
+
+        {menuOpen && (
+          <div className="dropdown-popover right">
+            <button
+              type="button"
+              className="dropdown-item"
+              disabled={isSyncing}
+              onClick={() => { onPullSync(); setMenuOpen(false); }}
+            >
+              <ArrowDownToLine size={14} color="var(--primary)" />
+              <span>Pull from Cloud (Down)</span>
+            </button>
+
+            <button
+              type="button"
+              className="dropdown-item"
+              disabled={isSyncing}
+              onClick={() => { onPushSync(); setMenuOpen(false); }}
+            >
+              <ArrowUpFromLine size={14} color="#10b981" />
+              <span>Push to Cloud (Up)</span>
+            </button>
+
+            <div className="dropdown-divider" />
+
+            {canInstallPwa && (
+              <button
+                type="button"
+                className="dropdown-item"
+                onClick={() => { onInstallPwa(); setMenuOpen(false); }}
+              >
+                <Smartphone size={14} />
+                <span>Install App</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="dropdown-item"
+              onClick={() => { onToggleTheme(); setMenuOpen(false); }}
+            >
+              {theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              <span>{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+            </button>
+
+            <button
+              type="button"
+              className="dropdown-item"
+              onClick={() => { onOpenSettings(); setMenuOpen(false); }}
+            >
+              <Settings size={14} />
+              <span>Settings &amp; Backups</span>
+            </button>
+
+            <div className="dropdown-divider" />
+
+            <button
+              type="button"
+              className="dropdown-item danger"
+              onClick={() => { onLogout(); setMenuOpen(false); }}
+            >
+              <LogOut size={14} />
+              <span>Logout</span>
+            </button>
+          </div>
+        )}
       </div>
     </header>
   );

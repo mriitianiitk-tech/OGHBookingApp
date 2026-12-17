@@ -1,9 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { 
   getInitialLocalRooms, 
   saveLocalRooms, 
   getStoredRoomConfigs, 
-  saveRoomConfigs 
+  saveRoomConfigs,
+  syncRoomConfigsFromRooms,
+  mergeMissingDefaultLocations,
+  getStoredCardSettings,
+  saveCardSettings,
+  getStoredRankPriority,
+  saveRankPriority
 } from './services/storageService';
 import { 
   fetchCloudRooms, 
@@ -11,11 +17,20 @@ import {
   subscribeToCloudChanges 
 } from './services/supabaseClient';
 import { STORAGE_KEYS } from './constants/initialRooms';
+import {
+  getRequestsScriptUrl,
+  saveRequestsScriptUrl,
+  getCachedRequests,
+  saveCachedRequests,
+  fetchSheetRequests,
+  updateSheetRequestStatus
+} from './services/requestsService';
 
 // Components
 import Navbar from './components/Navbar';
 import StatsOverview from './components/StatsOverview';
 import RoomGrid from './components/RoomGrid';
+import RequestsView from './components/RequestsView';
 import BookingModal from './components/BookingModal';
 import MultiRoomModal from './components/MultiRoomModal';
 import SearchModal from './components/SearchModal';
@@ -24,6 +39,7 @@ import AllotmentAssistant from './components/AllotmentAssistant';
 import ReportsModal from './components/ReportsModal';
 import SettingsModal from './components/SettingsModal';
 import AllotmentSlipModal from './components/AllotmentSlipModal';
+import RoomManagerModal from './components/RoomManagerModal';
 import LoginScreen from './components/LoginScreen';
 
 export default function App() {
@@ -42,10 +58,23 @@ export default function App() {
   // Rooms and Configs State
   const [rooms, setRooms] = useState(() => getInitialLocalRooms());
   const [roomConfigs, setRoomConfigs] = useState(() => getStoredRoomConfigs());
+  const [cardSettings, setCardSettings] = useState(() => getStoredCardSettings());
+  const [rankPriority, setRankPriority] = useState(() => getStoredRankPriority());
 
   // Cloud Sync State
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState('');
+
+  // Top-level View Tab ('rooms' | 'requests')
+  const [activeTab, setActiveTab] = useState('rooms');
+
+  // Google Sheet Requests State
+  const [scriptUrl, setScriptUrl] = useState(() => getRequestsScriptUrl());
+  const [requests, setRequests] = useState(() => getCachedRequests());
+  const [isRequestsLoading, setIsRequestsLoading] = useState(false);
+  const [requestsError, setRequestsError] = useState('');
+  const [requestsLastSynced, setRequestsLastSynced] = useState('');
+  const [quickBookRequest, setQuickBookRequest] = useState(null);
 
   // Modals Visibility State
   const [bookingModalState, setBookingModalState] = useState({ isOpen: false, roomId: null, preIn: null, preOut: null });
@@ -55,6 +84,7 @@ export default function App() {
   const [isAllotmentOpen, setIsAllotmentOpen] = useState(false);
   const [isReportsOpen, setIsReportsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isRoomManagerOpen, setIsRoomManagerOpen] = useState(false);
   const [slipModalState, setSlipModalState] = useState({ isOpen: false, booking: null, room: null });
 
   // PWA Install State
@@ -94,6 +124,23 @@ export default function App() {
     localStorage.setItem(STORAGE_KEYS.THEME, theme);
   }, [theme]);
 
+  // Merge helper for cloud rooms (preserves cloud room definitions, tags, priorityScore, added/deleted rooms, and bookings)
+  const applyCloudRooms = useCallback((cloudRooms) => {
+    const normalized = cloudRooms.map(r => ({
+      ...r,
+      tags: Array.isArray(r.tags) ? r.tags : [],
+      bookings: Array.isArray(r.bookings) ? r.bookings : []
+    }));
+    const merged = mergeMissingDefaultLocations(normalized);
+    setRooms(merged);
+    saveLocalRooms(merged);
+    setRoomConfigs(prevConfigs => {
+      const nextConfigs = syncRoomConfigsFromRooms(merged, prevConfigs);
+      saveRoomConfigs(nextConfigs);
+      return nextConfigs;
+    });
+  }, []);
+
   // Initial Cloud Sync & Realtime Subscription
   useEffect(() => {
     let unsubscribe = null;
@@ -101,15 +148,8 @@ export default function App() {
     const initCloud = async () => {
       setIsSyncing(true);
       const res = await fetchCloudRooms();
-      if (res.success && Array.isArray(res.data)) {
-        setRooms(prevRooms => {
-          const merged = prevRooms.map(r => {
-            const cloudMatch = res.data.find(p => p.id === r.id && p.building === r.building);
-            return cloudMatch ? { ...r, bookings: cloudMatch.bookings || [] } : r;
-          });
-          saveLocalRooms(merged);
-          return merged;
-        });
+      if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+        applyCloudRooms(res.data);
         const now = new Date();
         setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
       }
@@ -117,15 +157,8 @@ export default function App() {
 
       // Realtime listener
       unsubscribe = subscribeToCloudChanges((cloudRooms) => {
-        if (Array.isArray(cloudRooms)) {
-          setRooms(prevRooms => {
-            const merged = prevRooms.map(r => {
-              const cloudMatch = cloudRooms.find(p => p.id === r.id && p.building === r.building);
-              return cloudMatch ? { ...r, bookings: cloudMatch.bookings || [] } : r;
-            });
-            saveLocalRooms(merged);
-            return merged;
-          });
+        if (Array.isArray(cloudRooms) && cloudRooms.length > 0) {
+          applyCloudRooms(cloudRooms);
           const now = new Date();
           setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
         }
@@ -137,7 +170,38 @@ export default function App() {
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, []);
+  }, [applyCloudRooms]);
+
+  // Load Google Sheet Requests
+  const loadRequestsFromSheet = useCallback(async (overrideUrl) => {
+    const targetUrl = (overrideUrl !== undefined ? overrideUrl : scriptUrl).trim();
+    if (!targetUrl) return;
+
+    setIsRequestsLoading(true);
+    setRequestsError('');
+    const res = await fetchSheetRequests(targetUrl);
+    if (res.success) {
+      setRequests(res.requests);
+      setRequestsLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    } else {
+      setRequestsError(res.error || 'Could not fetch requests from Google Sheet.');
+    }
+    setIsRequestsLoading(false);
+  }, [scriptUrl]);
+
+  useEffect(() => {
+    if (isLoggedIn && scriptUrl) {
+      loadRequestsFromSheet(scriptUrl);
+    }
+  }, [isLoggedIn, scriptUrl, loadRequestsFromSheet]);
+
+  const handleSaveScriptUrl = (newUrl) => {
+    saveRequestsScriptUrl(newUrl);
+    setScriptUrl(newUrl);
+    if (newUrl) {
+      loadRequestsFromSheet(newUrl);
+    }
+  };
 
   // Sync Helper to persist locally and push to Supabase
   const persistRooms = useCallback(async (updatedRooms) => {
@@ -150,21 +214,32 @@ export default function App() {
     setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
   }, []);
 
-  // Force Cloud Sync Handler
-  const handleForceSync = async () => {
+  // Downward Sync: Pull from Supabase Cloud
+  const handlePullSync = async () => {
     setIsSyncing(true);
     const res = await fetchCloudRooms();
-    if (res.success && Array.isArray(res.data)) {
-      const merged = rooms.map(r => {
-        const cloudMatch = res.data.find(p => p.id === r.id && p.building === r.building);
-        return cloudMatch ? { ...r, bookings: cloudMatch.bookings || [] } : r;
-      });
-      setRooms(merged);
-      saveLocalRooms(merged);
+    if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+      applyCloudRooms(res.data);
       const now = new Date();
       setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } else {
-      alert('Cloud sync failed. Check your internet connection.');
+      alert('Cloud pull failed. Check your internet connection.');
+    }
+    setIsSyncing(false);
+  };
+
+  // Upward Sync: Push local rooms to Supabase Cloud
+  const handlePushSync = async () => {
+    if (!window.confirm('Push your current local bookings UP to Supabase Cloud? This will overwrite cloud data with your local state.')) {
+      return;
+    }
+    setIsSyncing(true);
+    const res = await saveCloudRooms(rooms);
+    if (res && res.success) {
+      const now = new Date();
+      setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+    } else {
+      alert('Cloud push failed. Check your internet connection.');
     }
     setIsSyncing(false);
   };
@@ -221,8 +296,8 @@ export default function App() {
     persistRooms(updatedRooms);
   };
 
-  // Save Multi-Room Delegation Bookings
-  const handleSaveMultiBookings = (newBookings) => {
+  // Save Multi-Room Delegation Bookings (also handles Quick Book from Requests)
+  const handleSaveMultiBookings = async (newBookings, requestMeta = null) => {
     const updatedRooms = rooms.map(r => {
       const matchingBookings = newBookings.filter(nb => nb.roomId === r.id && nb.building === r.building);
       if (matchingBookings.length > 0) {
@@ -241,12 +316,131 @@ export default function App() {
     });
 
     persistRooms(updatedRooms);
+
+    if (requestMeta && requestMeta.rowIndex) {
+      const allottedRoomsList = newBookings.map(b => `${b.building}-${b.roomId}`);
+      const allottedRoomsStr = allottedRoomsList.join(', ');
+      const bookedAtStr = new Date().toLocaleString('en-IN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+
+      // Update local state & cache immediately
+      setRequests(prev => {
+        const next = prev.map(req =>
+          req.rowIndex === requestMeta.rowIndex
+            ? { ...req, status: 'Booked', allottedRooms: allottedRoomsStr, bookedAt: bookedAtStr }
+            : req
+        );
+        saveCachedRequests(next);
+        return next;
+      });
+
+      // Write back to Google Sheet
+      const wbRes = await updateSheetRequestStatus({
+        scriptUrl,
+        rowIndex: requestMeta.rowIndex,
+        status: 'Booked',
+        allottedRooms: allottedRoomsStr,
+        bookedAt: bookedAtStr
+      });
+
+      if (!wbRes.success) {
+        setRequestsError(`Booked in app, but Google Sheet write-back failed: ${wbRes.error}`);
+      }
+    }
+  };
+
+  // Link an existing manual booking to a pending request and write back to Google Sheet
+  const handleLinkExistingBooking = async (request, selectedBookingItems) => {
+    if (!request || !request.rowIndex || !selectedBookingItems || selectedBookingItems.length === 0) return;
+
+    const allottedRoomsStr = selectedBookingItems
+      .map(item => `${item.building}-${item.roomId}`)
+      .join(', ');
+    const bookedAtStr = new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+
+    setRequests(prev => {
+      const next = prev.map(req =>
+        req.rowIndex === request.rowIndex
+          ? { ...req, status: 'Booked', allottedRooms: allottedRoomsStr, bookedAt: bookedAtStr }
+          : req
+      );
+      saveCachedRequests(next);
+      return next;
+    });
+
+    const wbRes = await updateSheetRequestStatus({
+      scriptUrl,
+      rowIndex: request.rowIndex,
+      status: 'Booked',
+      allottedRooms: allottedRoomsStr,
+      bookedAt: bookedAtStr
+    });
+
+    if (!wbRes.success) {
+      setRequestsError(`Linked in app, but Google Sheet write-back failed: ${wbRes.error}`);
+    }
+  };
+
+  // Reset a booked request back to Pending
+  const handleResetRequestStatus = async (req) => {
+    if (!window.confirm(`Mark request for "${req.guestName}" back to Pending?`)) return;
+
+    setRequests(prev => {
+      const next = prev.map(item =>
+        item.rowIndex === req.rowIndex
+          ? { ...item, status: 'Pending', allottedRooms: '', bookedAt: '' }
+          : item
+      );
+      saveCachedRequests(next);
+      return next;
+    });
+
+    const wbRes = await updateSheetRequestStatus({
+      scriptUrl,
+      rowIndex: req.rowIndex,
+      status: 'Pending'
+    });
+    if (!wbRes.success) {
+      setRequestsError(`Updated locally, but Google Sheet write-back failed: ${wbRes.error}`);
+    }
   };
 
   // Save Room Configs
   const handleSaveRoomConfigs = (newConfigs) => {
     setRoomConfigs(newConfigs);
     saveRoomConfigs(newConfigs);
+  };
+
+  // Save Room Manager changes (rooms + configs) locally and sync to Supabase
+  const handleSaveRoomsAndConfigs = (updatedRooms, updatedConfigs) => {
+    setRoomConfigs(updatedConfigs);
+    saveRoomConfigs(updatedConfigs);
+    persistRooms(updatedRooms);
+  };
+
+  // Update Room Matrix Card Display settings
+  const handleUpdateCardSettings = (nextSettings) => {
+    setCardSettings(nextSettings);
+    saveCardSettings(nextSettings);
+  };
+
+  // Update Request Rank Priority Order
+  const handleUpdateRankPriority = (nextOrder) => {
+    setRankPriority(nextOrder);
+    saveRankPriority(nextOrder);
   };
 
   // Open Room Booking Modal
@@ -267,40 +461,93 @@ export default function App() {
     r => r.id === bookingModalState.roomId && r.building === currentBuilding
   );
 
+  const allBuildings = useMemo(() => {
+    const set = new Set(['OGH', 'ORH']);
+    rooms.forEach(r => {
+      if (r.building) set.add(r.building);
+    });
+    requests.forEach(req => {
+      if (req.building) set.add(req.building);
+    });
+    const list = Array.from(set);
+    list.sort((a, b) => {
+      if (a === 'OGH') return -1;
+      if (b === 'OGH') return 1;
+      if (a === 'ORH') return -1;
+      if (b === 'ORH') return 1;
+      return a.localeCompare(b);
+    });
+    return list;
+  }, [rooms, requests]);
+
+  const now = new Date();
+  const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const pendingRequestsCount = requests.filter(r => {
+    const isBooked = ['booked', 'allotted'].includes(String(r.status || '').toLowerCase());
+    const endISO = r.dateToISO || r.dateFromISO;
+    const isPast = Boolean(endISO && endISO < todayISO);
+    return !isBooked && !isPast;
+  }).length;
+
   return (
     <div className="app-container">
-      {/* Top Navigation Bar */}
+      {/* Top Navigation Bar with Integrated View Tabs */}
       <Navbar 
-        currentBuilding={currentBuilding}
-        onSwitchBuilding={setCurrentBuilding}
+        activeTab={activeTab}
+        onSwitchTab={setActiveTab}
+        pendingRequestsCount={pendingRequestsCount}
         theme={theme}
         onToggleTheme={handleToggleTheme}
         lastSyncTime={lastSyncTime}
         isSyncing={isSyncing}
-        onForceSync={handleForceSync}
+        onPullSync={handlePullSync}
+        onPushSync={handlePushSync}
         onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenAllotment={() => setIsAllotmentOpen(true)}
-        onOpenMultiBook={() => setIsMultiBookOpen(true)}
-        onOpenSearch={() => setIsSearchOpen(true)}
-        onOpenTimeline={() => setIsTimelineOpen(true)}
-        onOpenReports={() => setIsReportsOpen(true)}
         onLogout={handleLogout}
         onInstallPwa={handleInstallPwa}
         canInstallPwa={Boolean(deferredPrompt)}
       />
 
-      {/* Main Interactive Room Matrix with Integrated Clean Status Bar */}
-      <RoomGrid 
-        rooms={rooms}
-        currentBuilding={currentBuilding}
-        onSwitchBuilding={setCurrentBuilding}
-        onOpenBookingModal={handleOpenBookingModal}
-        onOpenAllotmentModal={() => setIsAllotmentOpen(true)}
-        onOpenMultiBookModal={() => setIsMultiBookOpen(true)}
-        onOpenSearchModal={() => setIsSearchOpen(true)}
-        onOpenTimelineModal={() => setIsTimelineOpen(true)}
-        onOpenReportsModal={() => setIsReportsOpen(true)}
-      />
+      {activeTab === 'rooms' ? (
+        /* Main Interactive Room Matrix with Integrated Clean Status Bar */
+        <RoomGrid 
+          rooms={rooms}
+          buildings={allBuildings}
+          currentBuilding={currentBuilding}
+          cardSettings={cardSettings}
+          onUpdateCardSettings={handleUpdateCardSettings}
+          onSwitchBuilding={setCurrentBuilding}
+          onOpenBookingModal={handleOpenBookingModal}
+          onOpenAllotmentModal={() => setIsAllotmentOpen(true)}
+          onOpenMultiBookModal={() => {
+            setQuickBookRequest(null);
+            setIsMultiBookOpen(true);
+          }}
+          onOpenSearchModal={() => setIsSearchOpen(true)}
+          onOpenTimelineModal={() => setIsTimelineOpen(true)}
+          onOpenReportsModal={() => setIsReportsOpen(true)}
+          onOpenRoomManagerModal={() => setIsRoomManagerOpen(true)}
+        />
+      ) : (
+        /* Requests Dashboard & Date-wise Summary */
+        <RequestsView
+          requests={requests}
+          rooms={rooms}
+          rankPriority={rankPriority}
+          scriptUrl={scriptUrl}
+          isLoading={isRequestsLoading}
+          syncError={requestsError}
+          lastFetchedAt={requestsLastSynced}
+          onSaveScriptUrl={handleSaveScriptUrl}
+          onRefresh={() => loadRequestsFromSheet()}
+          onQuickBook={(reqData) => {
+            setQuickBookRequest(reqData);
+            setIsMultiBookOpen(true);
+          }}
+          onLinkExistingBooking={handleLinkExistingBooking}
+          onResetRequestStatus={handleResetRequestStatus}
+        />
+      )}
 
       {/* --- MODALS --- */}
 
@@ -315,13 +562,18 @@ export default function App() {
         onPrintSlip={handlePrintSlip}
       />
 
-      {/* Multi-Room Delegation Modal */}
+      {/* Multi-Room Delegation Modal (also used for Quick Book) */}
       <MultiRoomModal 
         isOpen={isMultiBookOpen}
-        onClose={() => setIsMultiBookOpen(false)}
+        onClose={() => {
+          setIsMultiBookOpen(false);
+          setQuickBookRequest(null);
+        }}
         rooms={rooms}
+        buildings={allBuildings}
         currentBuilding={currentBuilding}
         onSaveMultiBookings={handleSaveMultiBookings}
+        initialRequestData={quickBookRequest}
       />
 
       {/* Quick Search Vacancy Modal */}
@@ -366,6 +618,10 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         rooms={rooms}
         onRestoreRooms={persistRooms}
+        cardSettings={cardSettings}
+        onUpdateCardSettings={handleUpdateCardSettings}
+        rankPriority={rankPriority}
+        onUpdateRankPriority={handleUpdateRankPriority}
       />
 
       {/* Individual Allotment Slip / Gate Pass Modal */}
@@ -374,6 +630,17 @@ export default function App() {
         onClose={() => setSlipModalState({ isOpen: false, booking: null, room: null })}
         booking={slipModalState.booking}
         room={slipModalState.room}
+      />
+
+      {/* Room Manager Modal */}
+      <RoomManagerModal
+        isOpen={isRoomManagerOpen}
+        onClose={() => setIsRoomManagerOpen(false)}
+        rooms={rooms}
+        buildings={allBuildings}
+        roomConfigs={roomConfigs}
+        currentBuilding={currentBuilding}
+        onSaveRoomsAndConfigs={handleSaveRoomsAndConfigs}
       />
     </div>
   );

@@ -3,23 +3,63 @@ import { STORAGE_KEYS, INITIAL_ROOMS, DEFAULT_ROOM_CONFIGS } from '../constants/
 /**
  * Load initial rooms state from localStorage or defaults
  */
+/**
+ * Merge newly added default locations (e.g. New Delhi, Howrah, Nainital, Puri)
+ * into an existing saved room list without disturbing existing rooms or bookings.
+ */
+export function mergeMissingDefaultLocations(existingRooms = []) {
+  const existingBuildings = new Set(existingRooms.map(r => r.building));
+  const missingRooms = INITIAL_ROOMS
+    .filter(def => !existingBuildings.has(def.building))
+    .map(def => ({
+      ...def,
+      tags: Array.isArray(def.tags) ? def.tags : [],
+      priorityScore: DEFAULT_ROOM_CONFIGS[`${def.building}_${def.id}`] || (def.restricted ? '1000' : '140'),
+      bookings: []
+    }));
+
+  if (missingRooms.length === 0) return existingRooms;
+  return [...existingRooms, ...missingRooms];
+}
+
 export function getInitialLocalRooms() {
-  const baseRooms = INITIAL_ROOMS.map(r => ({ ...r, bookings: [] }));
   const savedData = localStorage.getItem(STORAGE_KEYS.DATA);
   if (savedData) {
     try {
       const parsed = JSON.parse(savedData);
-      baseRooms.forEach(r => {
-        const match = parsed.find(p => p.id === r.id && p.building === r.building);
-        if (match && Array.isArray(match.bookings)) {
-          r.bookings = match.bookings;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const normalized = parsed.map(r => ({
+          ...r,
+          tags: Array.isArray(r.tags) ? r.tags : [],
+          bookings: Array.isArray(r.bookings) ? r.bookings : []
+        }));
+        const merged = mergeMissingDefaultLocations(normalized);
+        if (merged.length !== normalized.length) {
+          saveLocalRooms(merged);
         }
-      });
+        return merged;
+      }
     } catch (e) {
       console.error('Error parsing local storage room data', e);
     }
   }
-  return baseRooms;
+  return INITIAL_ROOMS.map(r => ({ ...r, tags: [], bookings: [] }));
+}
+
+/**
+ * Derive roomConfigs map from rooms that carry priorityScore, preserving fallbacks
+ */
+export function syncRoomConfigsFromRooms(rooms, currentConfigs = {}) {
+  const next = { ...DEFAULT_ROOM_CONFIGS, ...currentConfigs };
+  rooms.forEach(r => {
+    const key = `${r.building}_${r.id}`;
+    if (r.priorityScore !== undefined && r.priorityScore !== null && r.priorityScore !== '') {
+      next[key] = String(r.priorityScore);
+    } else if (r.restricted && !next[key]) {
+      next[key] = '1000';
+    }
+  });
+  return next;
 }
 
 /**
@@ -78,8 +118,70 @@ export function saveRoomConfigs(configs) {
   localStorage.setItem(STORAGE_KEYS.CONFIG, JSON.stringify(configs));
 }
 
+export const DEFAULT_CARD_SETTINGS = {
+  showNote: true,
+  showRoomType: true,
+  showFloor: true,
+  showBeds: true,
+  showVipBadge: true,
+  showFooter: true
+};
+
+export function getStoredCardSettings() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.CARD_DISPLAY_SETTINGS);
+    if (saved) {
+      return { ...DEFAULT_CARD_SETTINGS, ...JSON.parse(saved) };
+    }
+  } catch (e) {
+    console.warn('Error reading card display settings:', e);
+  }
+  return { ...DEFAULT_CARD_SETTINGS };
+}
+
+export function saveCardSettings(settings) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.CARD_DISPLAY_SETTINGS, JSON.stringify(settings));
+  } catch (e) {
+    console.warn('Error saving card display settings:', e);
+  }
+}
+
+export const DEFAULT_RANK_PRIORITY = [
+  'HAG',
+  'Retd HAG',
+  'SAG',
+  'Selection Grade',
+  'JAG',
+  'Senior Scale',
+  'Non Railway'
+];
+
+export function getStoredRankPriority() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.RANK_PRIORITY_ORDER);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Error reading rank priority order:', e);
+  }
+  return [...DEFAULT_RANK_PRIORITY];
+}
+
+export function saveRankPriority(order) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.RANK_PRIORITY_ORDER, JSON.stringify(order));
+  } catch (e) {
+    console.warn('Error saving rank priority order:', e);
+  }
+}
+
 /**
- * Load Allotment Engine v7 settings
+ * Save Allotment Engine v7 settings
  */
 export function getStoredAllotmentSettings() {
   try {

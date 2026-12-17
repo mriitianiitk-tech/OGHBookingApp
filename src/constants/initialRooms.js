@@ -45,7 +45,33 @@ export const INITIAL_ROOMS = [
   { id: 'T5', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
   { id: 'T6', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
   { id: 'T7', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
-  { id: 'T8', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' }
+  { id: 'T8', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
+
+  // New Delhi Rest Houses - 14 Rooms total (Anand Vihar, Tilak Bridge, NDLS, Abhinandan)
+  { id: 'AV-1', type: 'VVIP', restricted: true, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Suite 1 • Reserved for GM (PRAVAS)' },
+  { id: 'AV-2', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'HO Quota (PRAVAS)' },
+  { id: 'AV-3', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'HO Quota (PRAVAS)' },
+  { id: 'AV-4', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'HO Quota (PRAVAS)' },
+  { id: 'AV-5', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Auto Allotment (PRAVAS)' },
+  { id: 'AV-6', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Auto Allotment (PRAVAS)' },
+  { id: 'AV-7', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Auto Allotment (PRAVAS)' },
+  { id: 'AV-8', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Auto Allotment (PRAVAS)' },
+  { id: 'AV-9', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Auto Allotment (PRAVAS)' },
+  { id: 'TB-1', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Tilak Bridge', beds: 2, note: 'Available for Allotment' },
+  { id: 'TB-2', type: 'Standard', restricted: true, building: 'New Delhi', floor: 'Tilak Bridge', beds: 2, note: 'Occupied by Protocol Inspector' },
+  { id: 'NDLS-1', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'NDLS', beds: 2, note: 'New Delhi Railway Station' },
+  { id: 'ABH-1', type: 'Standard', restricted: false, building: 'New Delhi', floor: 'Abhinandan', beds: 2, note: 'Operational (Offline)' },
+  { id: 'ABH-2', type: 'Standard', restricted: true, building: 'New Delhi', floor: 'Abhinandan', beds: 2, note: 'Under Construction' },
+
+  // Howrah (Kolkata) - 2 Rooms
+  { id: '214', type: 'Standard', restricted: false, building: 'Howrah', floor: 'Howrah', beds: 2, note: 'Renovated • Satisfactory' },
+  { id: '215', type: 'Standard', restricted: true, building: 'Howrah', floor: 'Howrah', beds: 2, note: 'Unsatisfactory (Exchange proposed)' },
+
+  // Nainital - 1 Room
+  { id: 'NT-1', type: 'Standard', restricted: false, building: 'Nainital', floor: 'Nainital', beds: 2, note: 'Nainital Rest House' },
+
+  // Puri - 1 Room
+  { id: 'PR-1', type: 'Standard', restricted: false, building: 'Puri', floor: 'Puri', beds: 2, note: 'Puri Rest House' }
 ];
 
 // Generate default room priority score thresholds (1000 = Manual Only, never auto-allotted)
@@ -70,6 +96,8 @@ INITIAL_ROOMS.forEach(r => {
     } else {
       score = 100; // ORH Transit Suites
     }
+  } else {
+    score = r.restricted ? 1000 : 140;
   }
   DEFAULT_ROOM_CONFIGS[`${r.building}_${r.id}`] = score.toString();
 });
@@ -80,7 +108,11 @@ export const STORAGE_KEYS = {
   LOGIN: 'blw_logged_in',
   CRED: 'blw_credentials',
   THEME: 'blw_theme',
-  ALLOTMENT_SETTINGS: 'blw_allotment_settings_v7'
+  ALLOTMENT_SETTINGS: 'blw_allotment_settings_v7',
+  REQUESTS_SCRIPT_URL: 'blw_requests_script_url',
+  REQUESTS_CACHE: 'blw_requests_cache_v1',
+  CARD_DISPLAY_SETTINGS: 'blw_card_display_settings_v1',
+  RANK_PRIORITY_ORDER: 'blw_rank_priority_order_v1'
 };
 
 export const CATEGORIES = [
