@@ -1,14 +1,23 @@
 import { STORAGE_KEYS } from '../constants/initialRooms';
 
+export const DEFAULT_REQUESTS_SCRIPT_URL =
+  'https://script.google.com/macros/s/AKfycbyvX-oaV1KmgspuT8qb4QinGdagNt9OrsPnNOatX72r6aRObIwEtFcKZnQ1F8Y_s7q3/exec';
+
 /**
- * Get/Set Google Apps Script Web App URL
+ * Get/Set Google Apps Script Web App URL (defaults to built-in URL)
  */
 export function getRequestsScriptUrl() {
-  return localStorage.getItem(STORAGE_KEYS.REQUESTS_SCRIPT_URL) || '';
+  const saved = localStorage.getItem(STORAGE_KEYS.REQUESTS_SCRIPT_URL);
+  return (saved && saved.trim()) ? saved.trim() : DEFAULT_REQUESTS_SCRIPT_URL;
 }
 
 export function saveRequestsScriptUrl(url) {
-  localStorage.setItem(STORAGE_KEYS.REQUESTS_SCRIPT_URL, (url || '').trim());
+  const trimmed = (url || '').trim();
+  if (!trimmed || trimmed === DEFAULT_REQUESTS_SCRIPT_URL) {
+    localStorage.removeItem(STORAGE_KEYS.REQUESTS_SCRIPT_URL);
+  } else {
+    localStorage.setItem(STORAGE_KEYS.REQUESTS_SCRIPT_URL, trimmed);
+  }
 }
 
 /**

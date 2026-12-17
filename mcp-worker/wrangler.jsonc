@@ -4,6 +4,7 @@
   "main": "src/index.js",
   "compatibility_date": "2025-05-01",
   "vars": {
-    "SUPABASE_URL": "https://arrirfnzdgxisxsvbwdv.supabase.co"
+    "SUPABASE_URL": "https://arrirfnzdgxisxsvbwdv.supabase.co",
+    "APPS_SCRIPT_URL": "https://script.google.com/macros/s/AKfycbyvX-oaV1KmgspuT8qb4QinGdagNt9OrsPnNOatX72r6aRObIwEtFcKZnQ1F8Y_s7q3/exec"
   }
 }

@@ -122,3 +122,38 @@ export async function saveCloudRequesterAliases(aliases) {
     return { success: false, error: err.message };
   }
 }
+
+/**
+ * Fetch & Save Apps Script URL override in Supabase so all devices stay synced
+ */
+export async function fetchCloudScriptUrl() {
+  try {
+    const { data, error } = await supabase
+      .from('app_data')
+      .select('roomsJson')
+      .eq('id', 'requests_script_url')
+      .single();
+
+    if (error || !data?.roomsJson) {
+      return { success: false };
+    }
+    const parsed = JSON.parse(data.roomsJson);
+    return { success: true, url: parsed?.url || '' };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function saveCloudScriptUrl(url) {
+  try {
+    const { error } = await supabase
+      .from('app_data')
+      .upsert({ id: 'requests_script_url', roomsJson: JSON.stringify({ url: url || '' }) });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}

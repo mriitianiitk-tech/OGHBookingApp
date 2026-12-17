@@ -18,7 +18,9 @@ import {
   saveCloudRooms, 
   subscribeToCloudChanges,
   fetchRequesterAliases,
-  saveCloudRequesterAliases
+  saveCloudRequesterAliases,
+  fetchCloudScriptUrl,
+  saveCloudScriptUrl
 } from './services/supabaseClient';
 import { STORAGE_KEYS } from './constants/initialRooms';
 import {
@@ -163,6 +165,11 @@ export default function App() {
         setRequesterAliases(aliasRes.data);
         saveRequesterAliases(aliasRes.data);
       }
+      const scriptRes = await fetchCloudScriptUrl();
+      if (scriptRes.success && scriptRes.url) {
+        saveRequestsScriptUrl(scriptRes.url);
+        setScriptUrl(scriptRes.url);
+      }
       setIsSyncing(false);
 
       // Realtime listener
@@ -205,11 +212,14 @@ export default function App() {
     }
   }, [isLoggedIn, scriptUrl, loadRequestsFromSheet]);
 
-  const handleSaveScriptUrl = (newUrl) => {
-    saveRequestsScriptUrl(newUrl);
-    setScriptUrl(newUrl);
-    if (newUrl) {
-      loadRequestsFromSheet(newUrl);
+  const handleSaveScriptUrl = async (newUrl) => {
+    const clean = (newUrl || '').trim();
+    saveRequestsScriptUrl(clean);
+    const effective = getRequestsScriptUrl();
+    setScriptUrl(effective);
+    await saveCloudScriptUrl(effective);
+    if (effective) {
+      loadRequestsFromSheet(effective);
     }
   };
 
