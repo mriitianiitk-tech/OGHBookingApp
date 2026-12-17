@@ -84,3 +84,41 @@ export function subscribeToCloudChanges(onUpdate) {
     supabase.removeChannel(channel);
   };
 }
+
+/**
+ * Fetch merged requester aliases from Supabase
+ */
+export async function fetchRequesterAliases() {
+  try {
+    const { data, error } = await supabase
+      .from('app_data')
+      .select('roomsJson')
+      .eq('id', 'requester_aliases')
+      .single();
+
+    if (error || !data?.roomsJson) {
+      return { success: false };
+    }
+    const parsed = JSON.parse(data.roomsJson);
+    return { success: true, data: parsed && typeof parsed === 'object' ? parsed : {} };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Save merged requester aliases to Supabase
+ */
+export async function saveCloudRequesterAliases(aliases) {
+  try {
+    const { error } = await supabase
+      .from('app_data')
+      .upsert({ id: 'requester_aliases', roomsJson: JSON.stringify(aliases || {}) });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}

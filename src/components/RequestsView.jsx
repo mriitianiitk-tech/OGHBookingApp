@@ -15,9 +15,11 @@ import {
   Settings2,
   RotateCcw,
   History,
-  ArrowUpDown
+  ArrowUpDown,
+  Users
 } from 'lucide-react';
 import LinkBookingModal from './LinkBookingModal';
+import RequesterSummary from './RequesterSummary';
 import { DEFAULT_RANK_PRIORITY } from '../services/storageService';
 import {
   buildDateWiseSummary,
@@ -31,6 +33,8 @@ export default function RequestsView({
   requests = [],
   rooms = [],
   rankPriority = DEFAULT_RANK_PRIORITY,
+  requesterAliases = {},
+  onUpdateRequesterAliases,
   scriptUrl = '',
   isLoading = false,
   syncError = '',
@@ -41,6 +45,7 @@ export default function RequestsView({
   onLinkExistingBooking,
   onResetRequestStatus
 }) {
+  const [subView, setSubView] = useState('requests'); // 'requests' | 'requesters'
   const [buildingFilter, setBuildingFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING'
   const [sortBy, setSortBy] = useState('sheet'); // 'sheet' | 'rank' | 'date' | 'rooms'
@@ -238,6 +243,34 @@ export default function RequestsView({
 
   return (
     <div className="requests-view-wrapper">
+      {/* Sub-view Switcher: Requests & Dates vs Requester Summary */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <div className="segmented-tabs compact-tabs">
+          <button
+            type="button"
+            className={`segmented-tab ${subView === 'requests' ? 'active' : ''}`}
+            onClick={() => setSubView('requests')}
+          >
+            <ClipboardList size={14} />
+            <span>Requests &amp; Dates</span>
+          </button>
+          <button
+            type="button"
+            className={`segmented-tab ${subView === 'requesters' ? 'active' : ''}`}
+            onClick={() => setSubView('requesters')}
+          >
+            <Users size={14} />
+            <span>Requester Summary</span>
+          </button>
+        </div>
+
+        {lastFetchedAt && !syncError && (
+          <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+            Last synced: <strong>{lastFetchedAt}</strong>
+          </div>
+        )}
+      </div>
+
       {/* Top Bar: Building Filter, Status Filter, Search & Sync */}
       <div className="clean-top-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
@@ -276,57 +309,63 @@ export default function RequestsView({
             </select>
           )}
 
-          {/* Pending / All Filter */}
-          <div className="segmented-tabs">
-            <button
-              className={`segmented-tab ${statusFilter === 'ALL' ? 'active' : ''}`}
-              onClick={() => setStatusFilter('ALL')}
-            >
-              <span>All ({buildingScopedRequests.length})</span>
-            </button>
-            <button
-              className={`segmented-tab ${statusFilter === 'PENDING' ? 'active' : ''}`}
-              onClick={() => setStatusFilter('PENDING')}
-            >
-              <Clock size={14} />
-              <span>Pending Only ({kpis.pendingRequests})</span>
-            </button>
-          </div>
+          {subView === 'requests' && (
+            <>
+              {/* Pending / All Filter */}
+              <div className="segmented-tabs">
+                <button
+                  className={`segmented-tab ${statusFilter === 'ALL' ? 'active' : ''}`}
+                  onClick={() => setStatusFilter('ALL')}
+                >
+                  <span>All ({buildingScopedRequests.length})</span>
+                </button>
+                <button
+                  className={`segmented-tab ${statusFilter === 'PENDING' ? 'active' : ''}`}
+                  onClick={() => setStatusFilter('PENDING')}
+                >
+                  <Clock size={14} />
+                  <span>Pending Only ({kpis.pendingRequests})</span>
+                </button>
+              </div>
 
-          {/* Show Past Toggle */}
-          <button
-            type="button"
-            className={`btn btn-sm ${showPast ? 'btn-accent' : 'btn-secondary'}`}
-            onClick={() => setShowPast(prev => !prev)}
-            title="Show or hide past dates and past requests"
-          >
-            <History size={14} />
-            <span>{showPast ? 'Showing Past' : `Show Past (${pastRequestsCount})`}</span>
-          </button>
+              {/* Show Past Toggle */}
+              <button
+                type="button"
+                className={`btn btn-sm ${showPast ? 'btn-accent' : 'btn-secondary'}`}
+                onClick={() => setShowPast(prev => !prev)}
+                title="Show or hide past dates and past requests"
+              >
+                <History size={14} />
+                <span>{showPast ? 'Showing Past' : `Show Past (${pastRequestsCount})`}</span>
+              </button>
+            </>
+          )}
         </div>
 
         {/* Right Actions: Search, Refresh, Script Setup */}
         <div className="clean-action-toolbar">
-          <div className="search-pill-box">
-            <Search size={14} className="search-pill-icon" />
-            <input
-              type="text"
-              className="search-pill-input"
-              placeholder="Search guest, officer, remarks..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                className="search-pill-clear"
-                onClick={() => setSearchQuery('')}
-                title="Clear search"
-              >
-                <X size={13} />
-              </button>
-            )}
-          </div>
+          {subView === 'requests' && (
+            <div className="search-pill-box">
+              <Search size={14} className="search-pill-icon" />
+              <input
+                type="text"
+                className="search-pill-input"
+                placeholder="Search guest, officer, remarks..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  className="search-pill-clear"
+                  onClick={() => setSearchQuery('')}
+                  title="Clear search"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          )}
 
           <button
             className="btn btn-primary btn-sm"
@@ -386,7 +425,7 @@ export default function RequestsView({
         </div>
       )}
 
-      {/* Sync Error / Last Fetched Info */}
+      {/* Sync Error */}
       {syncError && (
         <div className="req-error-banner">
           <AlertCircle size={16} />
@@ -394,13 +433,15 @@ export default function RequestsView({
         </div>
       )}
 
-      {lastFetchedAt && !syncError && (
-        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', marginBottom: 12, textAlign: 'right' }}>
-          Last synced from Google Sheet: <strong>{lastFetchedAt}</strong>
-        </div>
-      )}
-
-      {/* KPI Dashboard Cards */}
+      {subView === 'requesters' ? (
+        <RequesterSummary
+          requests={buildingFilter === 'ALL' ? requests : requests.filter(r => r.building === buildingFilter)}
+          aliases={requesterAliases}
+          onUpdateAliases={onUpdateRequesterAliases}
+        />
+      ) : (
+        <>
+          {/* KPI Dashboard Cards */}
       <div className="req-kpi-grid">
         <div className="req-kpi-card">
           <div className="req-kpi-label">
@@ -685,6 +726,8 @@ export default function RequestsView({
         rooms={rooms}
         onConfirmLink={onLinkExistingBooking}
       />
+        </>
+      )}
     </div>
   );
 }

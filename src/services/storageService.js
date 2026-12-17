@@ -180,6 +180,27 @@ export function saveRankPriority(order) {
   }
 }
 
+export function getStoredRequesterAliases() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.REQUESTER_ALIASES);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {
+    console.warn('Error reading requester aliases:', e);
+  }
+  return {};
+}
+
+export function saveRequesterAliases(aliases) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.REQUESTER_ALIASES, JSON.stringify(aliases || {}));
+  } catch (e) {
+    console.warn('Error saving requester aliases:', e);
+  }
+}
+
 /**
  * Save Allotment Engine v7 settings
  */

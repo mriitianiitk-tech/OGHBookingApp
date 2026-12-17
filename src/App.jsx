@@ -9,12 +9,16 @@ import {
   getStoredCardSettings,
   saveCardSettings,
   getStoredRankPriority,
-  saveRankPriority
+  saveRankPriority,
+  getStoredRequesterAliases,
+  saveRequesterAliases
 } from './services/storageService';
 import { 
   fetchCloudRooms, 
   saveCloudRooms, 
-  subscribeToCloudChanges 
+  subscribeToCloudChanges,
+  fetchRequesterAliases,
+  saveCloudRequesterAliases
 } from './services/supabaseClient';
 import { STORAGE_KEYS } from './constants/initialRooms';
 import {
@@ -60,6 +64,7 @@ export default function App() {
   const [roomConfigs, setRoomConfigs] = useState(() => getStoredRoomConfigs());
   const [cardSettings, setCardSettings] = useState(() => getStoredCardSettings());
   const [rankPriority, setRankPriority] = useState(() => getStoredRankPriority());
+  const [requesterAliases, setRequesterAliases] = useState(() => getStoredRequesterAliases());
 
   // Cloud Sync State
   const [isSyncing, setIsSyncing] = useState(false);
@@ -152,6 +157,11 @@ export default function App() {
         applyCloudRooms(res.data);
         const now = new Date();
         setLastSyncTime(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      }
+      const aliasRes = await fetchRequesterAliases();
+      if (aliasRes.success && aliasRes.data) {
+        setRequesterAliases(aliasRes.data);
+        saveRequesterAliases(aliasRes.data);
       }
       setIsSyncing(false);
 
@@ -443,6 +453,13 @@ export default function App() {
     saveRankPriority(nextOrder);
   };
 
+  // Update & Sync Merged Requester Aliases
+  const handleUpdateRequesterAliases = async (nextAliases) => {
+    setRequesterAliases(nextAliases);
+    saveRequesterAliases(nextAliases);
+    await saveCloudRequesterAliases(nextAliases);
+  };
+
   // Open Room Booking Modal
   const handleOpenBookingModal = (roomId, preIn = null, preOut = null) => {
     setBookingModalState({ isOpen: true, roomId, preIn, preOut });
@@ -534,6 +551,8 @@ export default function App() {
           requests={requests}
           rooms={rooms}
           rankPriority={rankPriority}
+          requesterAliases={requesterAliases}
+          onUpdateRequesterAliases={handleUpdateRequesterAliases}
           scriptUrl={scriptUrl}
           isLoading={isRequestsLoading}
           syncError={requestsError}

@@ -112,7 +112,8 @@ export const STORAGE_KEYS = {
   REQUESTS_SCRIPT_URL: 'blw_requests_script_url',
   REQUESTS_CACHE: 'blw_requests_cache_v1',
   CARD_DISPLAY_SETTINGS: 'blw_card_display_settings_v1',
-  RANK_PRIORITY_ORDER: 'blw_rank_priority_order_v1'
+  RANK_PRIORITY_ORDER: 'blw_rank_priority_order_v1',
+  REQUESTER_ALIASES: 'blw_requester_aliases_v1'
 };
 
 export const CATEGORIES = [

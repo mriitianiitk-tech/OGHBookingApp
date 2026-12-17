@@ -327,3 +327,187 @@ export function buildDateWiseSummary(requests) {
 
   return Array.from(dateMap.values()).sort((a, b) => a.date.localeCompare(b.date));
 }
+
+/**
+ * Normalize a person name (Referring Officer or Guest) for auto-matching minor differences.
+ */
+export function normalizePersonKey(rawName) {
+  let s = String(rawName || '').trim();
+  if (!s) return '';
+
+  // Take text before first comma (strips designations like ", DyCEE/Insp, BLW")
+  if (s.includes(',')) {
+    const beforeComma = s.split(',')[0].trim();
+    if (beforeComma.length >= 3) {
+      s = beforeComma;
+    }
+  }
+
+  // Remove parentheticals like (Rtd), (IRTS 1996), (Retd. IRSE)
+  s = s.replace(/\([^)]*\)/g, ' ');
+  // Remove "+ 1", "and Family", "& Family"
+  s = s.replace(/\+\s*\d+/g, ' ');
+  s = s.replace(/\b(and|&)\s+family\b/gi, ' ');
+
+  // Remove honorifics/titles
+  s = s.replace(/\b(shri|sh|smt|col|dr|er|mr|mrs|ms|prof|ex|retd|rtd)\b\.?/gi, ' ');
+
+  // Keep alphanumeric + spaces, collapse whitespace
+  s = s
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return s;
+}
+
+/**
+ * Group all requests by requester (mode: 'officer' | 'guest' | 'both')
+ * using auto-normalization + manual alias merges.
+ */
+export function buildRequesterSummary(requests = [], mode = 'officer', aliases = {}) {
+  const groups = new Map();
+
+  const addContribution = (rawName, req, roleLabel) => {
+    const cleanRaw = String(rawName || '').trim();
+    if (!cleanRaw) return;
+
+    const normKey = normalizePersonKey(cleanRaw) || cleanRaw.toLowerCase();
+    const mergedDisplay = aliases[normKey];
+    const groupKey = mergedDisplay ? `merged::${mergedDisplay.toLowerCase()}` : `norm::${normKey}`;
+
+    if (!groups.has(groupKey)) {
+      groups.set(groupKey, {
+        groupKey,
+        displayName: mergedDisplay || cleanRaw.split(',')[0].trim() || cleanRaw,
+        isMerged: Boolean(mergedDisplay),
+        normKeys: new Set(),
+        rawNames: new Set(),
+        roles: new Set(),
+        ranks: new Set(),
+        buildings: new Set(),
+        requestIds: new Set(),
+        uniqueDates: new Set(),
+        requestCount: 0,
+        roomsAsked: 0,
+        roomsGot: 0,
+        pendingRooms: 0,
+        requests: []
+      });
+    }
+
+    const g = groups.get(groupKey);
+    g.normKeys.add(normKey);
+    g.rawNames.add(cleanRaw);
+    g.roles.add(roleLabel);
+    if (req.rank) g.ranks.add(req.rank);
+    if (req.building) g.buildings.add(req.building);
+
+    // Avoid double-counting the same request if mode === 'both' and officer === guest
+    if (g.requestIds.has(req.id)) return;
+    g.requestIds.add(req.id);
+
+    const asked = Number(req.roomsAsked) || 1;
+    const isBooked = ['booked', 'allotted'].includes(String(req.status || '').toLowerCase());
+    let got = 0;
+    if (isBooked) {
+      if (req.allottedRooms && req.allottedRooms.trim()) {
+        got = req.allottedRooms.split(',').filter(x => x.trim()).length || asked;
+      } else {
+        got = asked;
+      }
+    }
+
+    g.requestCount += 1;
+    g.roomsAsked += asked;
+    g.roomsGot += got;
+    if (!isBooked) {
+      g.pendingRooms += asked;
+    }
+
+    // Add all dates inclusive from dateFromISO to dateToISO
+    if (req.dateFromISO && req.dateToISO) {
+      const start = new Date(`${req.dateFromISO}T00:00:00`);
+      const end = new Date(`${req.dateToISO}T00:00:00`);
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && start <= end) {
+        const cur = new Date(start);
+        let safety = 0;
+        while (cur <= end && safety < 180) {
+          const iso = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+          g.uniqueDates.add(iso);
+          cur.setDate(cur.getDate() + 1);
+          safety++;
+        }
+      }
+    }
+
+    g.requests.push(req);
+  };
+
+  requests.forEach(req => {
+    if (mode === 'officer') {
+      addContribution(req.referringOfficer || 'Unspecified Officer', req, 'Referring Officer');
+    } else if (mode === 'guest') {
+      addContribution(req.guestName || 'Unspecified Guest', req, 'Guest');
+    } else {
+      if (req.referringOfficer) addContribution(req.referringOfficer, req, 'Referring Officer');
+      if (req.guestName) addContribution(req.guestName, req, 'Guest');
+    }
+  });
+
+  return Array.from(groups.values())
+    .map(g => ({
+      ...g,
+      normKeys: Array.from(g.normKeys),
+      rawNames: Array.from(g.rawNames),
+      roles: Array.from(g.roles),
+      ranks: Array.from(g.ranks),
+      buildings: Array.from(g.buildings),
+      uniqueDatesCount: g.uniqueDates.size
+    }))
+    .sort((a, b) => b.requestCount - a.requestCount || b.roomsAsked - a.roomsAsked);
+}
+
+/**
+ * Find pairs of requester groups that look like the same person (for 1-click merge suggestions).
+ */
+export function findSimilarRequesterPairs(groups = []) {
+  const stopWords = new Set(['railway', 'board', 'director', 'office', 'officer', 'family', 'india', 'blw', 'rds', 'rdso', 'gm', 'crb', 'station', 'division']);
+  const getTokens = (name) =>
+    normalizePersonKey(name)
+      .split(' ')
+      .filter(w => w.length >= 3 && !stopWords.has(w));
+
+  const suggestions = [];
+  for (let i = 0; i < groups.length; i++) {
+    const tokensA = getTokens(groups[i].displayName);
+    if (tokensA.length === 0) continue;
+
+    for (let j = i + 1; j < groups.length; j++) {
+      const tokensB = getTokens(groups[j].displayName);
+      if (tokensB.length === 0) continue;
+
+      const shared = tokensA.filter(t => tokensB.includes(t));
+      const lastA = tokensA[tokensA.length - 1];
+      const lastB = tokensB[tokensB.length - 1];
+      const firstA = tokensA[0];
+      const firstB = tokensB[0];
+
+      // Suggest if they share >= 2 meaningful words, OR same last name + matching first initial
+      const sameLastAndInitial =
+        lastA.length >= 4 &&
+        lastA === lastB &&
+        firstA[0] === firstB[0];
+
+      if (shared.length >= 2 || sameLastAndInitial) {
+        suggestions.push({
+          id: `${groups[i].groupKey}__${groups[j].groupKey}`,
+          groupA: groups[i],
+          groupB: groups[j]
+        });
+      }
+    }
+  }
+  return suggestions.slice(0, 8);
+}
