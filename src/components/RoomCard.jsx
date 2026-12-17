@@ -1,7 +1,7 @@
 import React from 'react';
 import { Crown, Wrench, Clock, CalendarClock, UserCheck } from 'lucide-react';
 
-export default function RoomCard({ room, displayPreference, cardSettings = {}, onClick }) {
+export default function RoomCard({ room, referenceTime, displayPreference, cardSettings = {}, onClick }) {
   const {
     showNote = true,
     showRoomType = true,
@@ -11,7 +11,7 @@ export default function RoomCard({ room, displayPreference, cardSettings = {}, o
     showFooter = true
   } = cardSettings;
 
-  const now = new Date();
+  const now = referenceTime instanceof Date && !isNaN(referenceTime.getTime()) ? referenceTime : new Date();
 
   // Find currently active booking
   const activeBooking = (room.bookings || []).find(b => {

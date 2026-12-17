@@ -11,7 +11,8 @@ import {
   ChevronDown,
   Wrench,
   X,
-  Building2
+  Building2,
+  CalendarClock
 } from 'lucide-react';
 
 export default function RoomGrid({
@@ -35,10 +36,13 @@ export default function RoomGrid({
   const [searchQuery, setSearchQuery] = useState('');
   const [toolsOpen, setToolsOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [snapshotOpen, setSnapshotOpen] = useState(false);
+  const [snapshotTime, setSnapshotTime] = useState(''); // '' = Live Now, else 'YYYY-MM-DDTHH:mm'
   const [searchOpen, setSearchOpen] = useState(false);
 
   const toolsRef = useRef(null);
   const filterRef = useRef(null);
+  const snapshotRef = useRef(null);
 
   useEffect(() => {
     const handleClickOutside = (e) => {
@@ -47,6 +51,9 @@ export default function RoomGrid({
       }
       if (filterRef.current && !filterRef.current.contains(e.target)) {
         setFilterOpen(false);
+      }
+      if (snapshotRef.current && !snapshotRef.current.contains(e.target)) {
+        setSnapshotOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -58,7 +65,47 @@ export default function RoomGrid({
     (filterType !== 'all' ? 1 : 0) +
     (displayPreference !== 'name' ? 1 : 0);
 
-  const now = new Date();
+  const parsedSnapshot = snapshotTime ? new Date(snapshotTime) : null;
+  const isSnapshotActive = Boolean(parsedSnapshot && !isNaN(parsedSnapshot.getTime()));
+  const now = isSnapshotActive ? parsedSnapshot : new Date();
+
+  const formatSnapshotChip = (dt) => {
+    const d = String(dt.getDate()).padStart(2, '0');
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return `${d}/${m} ${hh}:${mm}`;
+  };
+
+  const formatSnapshotFull = (dt) => {
+    return dt.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+  };
+
+  const toLocalInputString = (dt) => {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    return `${y}-${m}-${d}T${hh}:${mm}`;
+  };
+
+  const applyPresetOffset = (daysOffset, fixedHour = null) => {
+    const base = new Date();
+    base.setDate(base.getDate() + daysOffset);
+    if (fixedHour !== null) {
+      base.setHours(fixedHour, 0, 0, 0);
+    }
+    setSnapshotTime(toLocalInputString(base));
+  };
+
   const visibleRooms = rooms.filter(r => !r.hiddenInMatrix);
   const buildingRooms = visibleRooms.filter(r => r.building === currentBuilding);
 
@@ -193,7 +240,7 @@ export default function RoomGrid({
             <button
               type="button"
               className={`btn btn-primary btn-sm ${toolsOpen ? 'active' : ''}`}
-              onClick={() => { setToolsOpen(prev => !prev); setFilterOpen(false); }}
+              onClick={() => { setToolsOpen(prev => !prev); setFilterOpen(false); setSnapshotOpen(false); }}
             >
               <Wrench size={14} />
               <span>Tools</span>
@@ -260,7 +307,7 @@ export default function RoomGrid({
             <button
               type="button"
               className={`btn btn-secondary btn-sm ${activeFilterCount > 0 ? 'filter-active-btn' : ''}`}
-              onClick={() => { setFilterOpen(prev => !prev); setToolsOpen(false); }}
+              onClick={() => { setFilterOpen(prev => !prev); setToolsOpen(false); setSnapshotOpen(false); }}
             >
               <SlidersHorizontal size={14} />
               <span>Filter</span>
@@ -384,6 +431,87 @@ export default function RoomGrid({
             )}
           </div>
 
+          {/* Date/Time Vacancy Snapshot Picker */}
+          <div className="dropdown-anchor" ref={snapshotRef}>
+            <button
+              type="button"
+              className={`btn btn-sm ${isSnapshotActive ? 'btn-accent' : 'btn-secondary'}`}
+              onClick={() => { setSnapshotOpen(prev => !prev); setToolsOpen(false); setFilterOpen(false); }}
+              title="View room vacancy snapshot at any future date & time"
+            >
+              <CalendarClock size={14} />
+              <span>{isSnapshotActive ? formatSnapshotChip(now) : 'Live'}</span>
+              <ChevronDown size={13} />
+            </button>
+
+            {snapshotOpen && (
+              <div className="dropdown-popover right filter-popover">
+                <div className="filter-popover-section">
+                  <div className="filter-popover-label">Vacancy Snapshot Date &amp; Time</div>
+                  <input
+                    type="datetime-local"
+                    className="form-input"
+                    style={{ padding: '6px 8px', fontSize: '0.82rem' }}
+                    value={snapshotTime || toLocalInputString(new Date())}
+                    onChange={(e) => setSnapshotTime(e.target.value)}
+                  />
+                </div>
+
+                <div className="filter-popover-section">
+                  <div className="filter-popover-label">Quick Presets</div>
+                  <div className="filter-chips-wrap">
+                    <button
+                      type="button"
+                      className={`filter-mini-chip ${!isSnapshotActive ? 'active' : ''}`}
+                      onClick={() => { setSnapshotTime(''); setSnapshotOpen(false); }}
+                    >
+                      Live Now
+                    </button>
+                    <button
+                      type="button"
+                      className="filter-mini-chip"
+                      onClick={() => applyPresetOffset(0, 18)}
+                    >
+                      Today 18:00
+                    </button>
+                    <button
+                      type="button"
+                      className="filter-mini-chip"
+                      onClick={() => applyPresetOffset(1, 10)}
+                    >
+                      +1 Day 10:00
+                    </button>
+                    <button
+                      type="button"
+                      className="filter-mini-chip"
+                      onClick={() => applyPresetOffset(2, 14)}
+                    >
+                      +2 Days 14:00
+                    </button>
+                    <button
+                      type="button"
+                      className="filter-mini-chip"
+                      onClick={() => applyPresetOffset(3, 14)}
+                    >
+                      +3 Days 14:00
+                    </button>
+                  </div>
+                </div>
+
+                {isSnapshotActive && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ width: '100%' }}
+                    onClick={() => { setSnapshotTime(''); setSnapshotOpen(false); }}
+                  >
+                    Reset to Live Now
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
           {/* Search Toggle Button */}
           <button
             type="button"
@@ -432,12 +560,33 @@ export default function RoomGrid({
         </div>
       )}
 
+      {/* Active Future Snapshot Banner */}
+      {isSnapshotActive && (
+        <div className="snapshot-active-banner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <CalendarClock size={15} />
+            <span>
+              Viewing vacancy snapshot for <strong>{formatSnapshotFull(now)}</strong>
+              {' '}— Vacant: <strong>{vacantCount}</strong>, Occupied: <strong>{occupiedCount}</strong>, In 24h: <strong>{upcoming24hCount}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            onClick={() => setSnapshotTime('')}
+          >
+            Back to Live Now
+          </button>
+        </div>
+      )}
+
       {/* Compact Room Grid */}
       <div className="room-grid-compact">
         {filteredRooms.map(room => (
           <RoomCard 
             key={`${room.building}_${room.id}`}
             room={room}
+            referenceTime={now}
             displayPreference={displayPreference}
             cardSettings={cardSettings}
             onClick={onOpenBookingModal}
