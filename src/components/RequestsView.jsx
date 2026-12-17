@@ -42,7 +42,6 @@ export default function RequestsView({
   onResetRequestStatus
 }) {
   const [buildingFilter, setBuildingFilter] = useState('ALL');
-  const [summaryBuildingFilter, setSummaryBuildingFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING'
   const [sortBy, setSortBy] = useState('sheet'); // 'sheet' | 'rank' | 'date' | 'rooms'
   const [showPast, setShowPast] = useState(false);
@@ -191,17 +190,15 @@ export default function RequestsView({
     return stats;
   }, [buildingScopedRequests]);
 
-  // Date-wise summary (Date From inclusive AND Date To inclusive; respects summaryBuildingFilter & showPast)
+  // Date-wise summary (Date From inclusive AND Date To inclusive; corresponds with buildingFilter, statusFilter & showPast)
   const dateSummary = useMemo(() => {
-    const scoped = requests.filter(r => {
-      if (!showPast && isPastRequest(r)) return false;
-      if (summaryBuildingFilter !== 'ALL' && r.building !== summaryBuildingFilter) return false;
-      if (statusFilter === 'PENDING' && isBookedStatus(r.status)) return false;
-      return true;
-    });
+    const scoped =
+      statusFilter === 'PENDING'
+        ? buildingScopedRequests.filter(r => !isBookedStatus(r.status))
+        : buildingScopedRequests;
     const summary = buildDateWiseSummary(scoped);
     return showPast ? summary : summary.filter(row => row.date >= todayISO);
-  }, [requests, summaryBuildingFilter, statusFilter, showPast, todayISO]);
+  }, [buildingScopedRequests, statusFilter, showPast, todayISO]);
 
   const handleSaveUrl = (e) => {
     e.preventDefault();
@@ -467,9 +464,9 @@ export default function RequestsView({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <select
               className="custom-select-compact"
-              value={summaryBuildingFilter}
-              onChange={(e) => setSummaryBuildingFilter(e.target.value)}
-              title="Select Rest House for Date-Wise Summary"
+              value={buildingFilter}
+              onChange={(e) => setBuildingFilter(e.target.value)}
+              title="Select Rest House for Summary & Requests"
             >
               <option value="ALL">All Rest Houses</option>
               {availableBuildings.map(b => (
