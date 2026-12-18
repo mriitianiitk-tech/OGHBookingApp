@@ -2697,3 +2697,17 @@ body {
   color: #dc2626;
   font-weight: 600;
 }
+
+
+/* --- PROMINENT ALLOTTED ROOM PILL ON REQUEST CARDS --- */
+.req-allotted-room-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(16, 185, 129, 0.4);
+  color: #059669;
+}

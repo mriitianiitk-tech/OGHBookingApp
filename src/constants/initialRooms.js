@@ -119,6 +119,7 @@ export const STORAGE_KEYS = {
 export const CATEGORIES = [
   { value: 'On Duty', label: 'On Duty (Official / सरकारी)', color: 'var(--cat-duty)' },
   { value: 'Private', label: 'Private (प्राइवेट)', color: 'var(--cat-private)' },
+  { value: 'Private PSU', label: 'Private PSU (प्राइवेट पीएसयू)', color: '#0d9488' },
   { value: 'Guest', label: 'Guest (अतिथि)', color: 'var(--cat-guest)' },
   { value: 'Maintenance', label: 'Blocked for Maintenance', color: 'var(--blocked)' }
 ];

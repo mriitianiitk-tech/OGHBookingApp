@@ -188,6 +188,7 @@ export function formatDisplayDate(isoDate) {
 export function mapSheetCategoryToApp(rawCategory) {
   const val = (rawCategory || '').trim().toLowerCase();
   if (val.includes('duty')) return 'On Duty';
+  if (val.includes('psu')) return 'Private PSU';
   if (val.includes('self') || val.includes('personal') || val.includes('private')) return 'Private';
   if (val.includes('guest')) return 'Guest';
   return 'Guest';

@@ -696,6 +696,31 @@ export default function RequestsView({
               const parsed = parseRemarksDetails(req.remarks);
               const menuOpen = openActionMenuId === req.id;
 
+              // Resolve allotted room numbers (from req.allottedRooms or matching Room Matrix bookings)
+              let allottedRoomTokens = String(req.allottedRooms || '')
+                .split(',')
+                .map(s => s.trim())
+                .filter(Boolean);
+              if (booked && allottedRoomTokens.length === 0 && rooms.length > 0) {
+                const reqStart = req.dateFromISO ? new Date(`${req.dateFromISO}T00:00:00`).getTime() : 0;
+                const reqEnd = req.dateToISO ? new Date(`${req.dateToISO}T23:59:59`).getTime() : 0;
+                const matched = [];
+                rooms.forEach(rm => {
+                  const hasMatch = (rm.bookings || []).some(b => {
+                    if (b.requestId && b.requestId === req.id) return true;
+                    if (!req.guestName || !b.name) return false;
+                    const sameName = b.name.toLowerCase().includes(req.guestName.toLowerCase().split(',')[0].trim());
+                    if (!sameName) return false;
+                    if (!reqStart || !reqEnd) return true;
+                    const bStart = new Date(b.checkIn).getTime();
+                    const bEnd = new Date(b.checkOut).getTime();
+                    return bStart <= reqEnd && bEnd >= reqStart;
+                  });
+                  if (hasMatch) matched.push(`${rm.building}-${rm.id}`);
+                });
+                allottedRoomTokens = matched;
+              }
+
               return (
                 <div key={req.id} className={`req-item-card ${booked ? 'is-booked' : (refused || cancelled) ? 'is-refused' : ''} ${past ? 'is-past' : ''}`}>
                   <div className="req-item-main">
@@ -705,6 +730,11 @@ export default function RequestsView({
                           {booked ? <CheckCircle2 size={13} /> : refused ? <XCircle size={13} /> : cancelled ? <Ban size={13} /> : <Clock size={13} />}
                           <span>{booked ? 'Booked' : refused ? 'Refused' : cancelled ? 'Cancelled' : 'Pending'}</span>
                         </span>
+                        {booked && allottedRoomTokens.length > 0 && allottedRoomTokens.map(roomTag => (
+                          <span key={roomTag} className="req-allotted-room-pill">
+                            Room {roomTag}
+                          </span>
+                        ))}
                         <span className={`req-bldg-badge ${req.building === 'ORH' ? 'orh' : req.building === 'OGH' ? 'ogh' : 'other'}`}>
                           {req.building}
                         </span>
