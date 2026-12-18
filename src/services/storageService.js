@@ -201,6 +201,45 @@ export function saveRequesterAliases(aliases) {
   }
 }
 
+export const DEFAULT_LOCATION_ALIASES = {
+  'New Delhi ORH': 'New Delhi'
+};
+
+export function getStoredLocationAliases() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEYS.LOCATION_ALIASES);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (parsed && typeof parsed === 'object') {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    console.warn('Error reading location aliases:', e);
+  }
+  return { ...DEFAULT_LOCATION_ALIASES };
+}
+
+export function saveLocationAliases(aliases) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.LOCATION_ALIASES, JSON.stringify(aliases || {}));
+  } catch (e) {
+    console.warn('Error saving location aliases:', e);
+  }
+}
+
+export function resolveLocationAlias(rawLocation, aliases = DEFAULT_LOCATION_ALIASES) {
+  const clean = String(rawLocation || '').trim();
+  if (!clean) return 'OGH';
+  const lower = clean.toLowerCase();
+  for (const [alias, target] of Object.entries(aliases || {})) {
+    if (alias.trim().toLowerCase() === lower && target && target.trim()) {
+      return target.trim();
+    }
+  }
+  return clean;
+}
+
 /**
  * Save Allotment Engine v7 settings
  */

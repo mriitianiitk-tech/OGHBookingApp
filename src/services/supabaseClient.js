@@ -157,3 +157,38 @@ export async function saveCloudScriptUrl(url) {
     return { success: false, error: err.message };
   }
 }
+
+/**
+ * Fetch & Save Location Aliases in Supabase
+ */
+export async function fetchLocationAliases() {
+  try {
+    const { data, error } = await supabase
+      .from('app_data')
+      .select('roomsJson')
+      .eq('id', 'location_aliases')
+      .single();
+
+    if (error || !data?.roomsJson) {
+      return { success: false };
+    }
+    const parsed = JSON.parse(data.roomsJson);
+    return { success: true, data: parsed && typeof parsed === 'object' ? parsed : null };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
+export async function saveCloudLocationAliases(aliases) {
+  try {
+    const { error } = await supabase
+      .from('app_data')
+      .upsert({ id: 'location_aliases', roomsJson: JSON.stringify(aliases || {}) });
+    if (error) {
+      return { success: false, error: error.message };
+    }
+    return { success: true };
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}

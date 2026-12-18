@@ -11,7 +11,10 @@ import {
   getStoredRankPriority,
   saveRankPriority,
   getStoredRequesterAliases,
-  saveRequesterAliases
+  saveRequesterAliases,
+  getStoredLocationAliases,
+  saveLocationAliases,
+  resolveLocationAlias
 } from './services/storageService';
 import { 
   fetchCloudRooms, 
@@ -20,7 +23,9 @@ import {
   fetchRequesterAliases,
   saveCloudRequesterAliases,
   fetchCloudScriptUrl,
-  saveCloudScriptUrl
+  saveCloudScriptUrl,
+  fetchLocationAliases,
+  saveCloudLocationAliases
 } from './services/supabaseClient';
 import { STORAGE_KEYS } from './constants/initialRooms';
 import {
@@ -67,6 +72,7 @@ export default function App() {
   const [cardSettings, setCardSettings] = useState(() => getStoredCardSettings());
   const [rankPriority, setRankPriority] = useState(() => getStoredRankPriority());
   const [requesterAliases, setRequesterAliases] = useState(() => getStoredRequesterAliases());
+  const [locationAliases, setLocationAliases] = useState(() => getStoredLocationAliases());
 
   // Cloud Sync State
   const [isSyncing, setIsSyncing] = useState(false);
@@ -169,6 +175,11 @@ export default function App() {
       if (scriptRes.success && scriptRes.url) {
         saveRequestsScriptUrl(scriptRes.url);
         setScriptUrl(scriptRes.url);
+      }
+      const locRes = await fetchLocationAliases();
+      if (locRes.success && locRes.data) {
+        setLocationAliases(locRes.data);
+        saveLocationAliases(locRes.data);
       }
       setIsSyncing(false);
 
@@ -599,6 +610,13 @@ export default function App() {
     await saveCloudRequesterAliases(nextAliases);
   };
 
+  // Update & Sync Location Aliases
+  const handleUpdateLocationAliases = async (nextAliases) => {
+    setLocationAliases(nextAliases);
+    saveLocationAliases(nextAliases);
+    await saveCloudLocationAliases(nextAliases);
+  };
+
   // Open Room Booking Modal
   const handleOpenBookingModal = (roomId, preIn = null, preOut = null) => {
     setBookingModalState({ isOpen: true, roomId, preIn, preOut });
@@ -617,12 +635,19 @@ export default function App() {
     r => r.id === bookingModalState.roomId && r.building === currentBuilding
   );
 
+  const resolvedRequests = useMemo(() => {
+    return requests.map(req => ({
+      ...req,
+      building: resolveLocationAlias(req.building, locationAliases)
+    }));
+  }, [requests, locationAliases]);
+
   const allBuildings = useMemo(() => {
     const set = new Set(['OGH', 'ORH']);
     rooms.forEach(r => {
       if (r.building) set.add(r.building);
     });
-    requests.forEach(req => {
+    resolvedRequests.forEach(req => {
       if (req.building) set.add(req.building);
     });
     const list = Array.from(set);
@@ -634,11 +659,11 @@ export default function App() {
       return a.localeCompare(b);
     });
     return list;
-  }, [rooms, requests]);
+  }, [rooms, resolvedRequests]);
 
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-  const pendingRequestsCount = requests.filter(r => {
+  const pendingRequestsCount = resolvedRequests.filter(r => {
     const st = String(r.status || '').toLowerCase();
     const isHandled = ['booked', 'allotted', 'refused'].includes(st);
     const endISO = r.dateToISO || r.dateFromISO;
@@ -688,7 +713,7 @@ export default function App() {
       ) : (
         /* Requests Dashboard & Date-wise Summary */
         <RequestsView
-          requests={requests}
+          requests={resolvedRequests}
           rooms={rooms}
           rankPriority={rankPriority}
           requesterAliases={requesterAliases}
@@ -753,7 +778,7 @@ export default function App() {
         isOpen={isTimelineOpen}
         onClose={() => setIsTimelineOpen(false)}
         rooms={rooms}
-        requests={requests}
+        requests={resolvedRequests}
         currentBuilding={currentBuilding}
       />
 
@@ -786,6 +811,8 @@ export default function App() {
         onUpdateCardSettings={handleUpdateCardSettings}
         rankPriority={rankPriority}
         onUpdateRankPriority={handleUpdateRankPriority}
+        locationAliases={locationAliases}
+        onUpdateLocationAliases={handleUpdateLocationAliases}
       />
 
       {/* Individual Allotment Slip / Gate Pass Modal */}

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { exportToCSV, parseCSVBackup, DEFAULT_CARD_SETTINGS, DEFAULT_RANK_PRIORITY } from '../services/storageService';
+import { exportToCSV, parseCSVBackup, DEFAULT_CARD_SETTINGS, DEFAULT_RANK_PRIORITY, DEFAULT_LOCATION_ALIASES } from '../services/storageService';
 import { STORAGE_KEYS } from '../constants/initialRooms';
-import { X, KeyRound, Download, Upload, ShieldCheck, Database, Check, LayoutGrid, ArrowUp, ArrowDown, Plus, RotateCcw, Award } from 'lucide-react';
+import { X, KeyRound, Download, Upload, ShieldCheck, Database, Check, LayoutGrid, ArrowUp, ArrowDown, Plus, RotateCcw, Award, MapPin } from 'lucide-react';
 
 export default function SettingsModal({
   isOpen,
@@ -11,12 +11,16 @@ export default function SettingsModal({
   cardSettings = DEFAULT_CARD_SETTINGS,
   onUpdateCardSettings,
   rankPriority = DEFAULT_RANK_PRIORITY,
-  onUpdateRankPriority
+  onUpdateRankPriority,
+  locationAliases = DEFAULT_LOCATION_ALIASES,
+  onUpdateLocationAliases
 }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [credUpdated, setCredUpdated] = useState(false);
   const [newRankInput, setNewRankInput] = useState('');
+  const [newAliasFrom, setNewAliasFrom] = useState('');
+  const [newAliasTo, setNewAliasTo] = useState('');
 
   if (!isOpen) return null;
 
@@ -234,6 +238,113 @@ export default function SettingsModal({
               >
                 <Plus size={14} />
                 <span>Add</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Location / Rest House Aliases (Merge Locations) */}
+        {onUpdateLocationAliases && (
+          <div style={{ background: 'var(--bg-subtle)', padding: 18, borderRadius: 'var(--radius-sm)', marginBottom: 20 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <h4 style={{ fontSize: '0.92rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6, margin: 0 }}>
+                <MapPin size={16} />
+                <span>Location / Rest House Aliases (Merge Locations)</span>
+              </h4>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => onUpdateLocationAliases({ ...DEFAULT_LOCATION_ALIASES })}
+                title="Reset location aliases to default"
+              >
+                <RotateCcw size={13} />
+                <span>Reset</span>
+              </button>
+            </div>
+            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+              Merge duplicate location names from the Google Sheet (e.g., <code>New Delhi ORH</code> &rarr; <code>New Delhi</code>). Synced across all devices.
+            </p>
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+              {Object.entries(locationAliases).length === 0 ? (
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No location aliases configured.</div>
+              ) : (
+                Object.entries(locationAliases).map(([aliasName, targetName]) => (
+                  <div
+                    key={aliasName}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--card-border)',
+                      borderRadius: 'var(--radius-sm)',
+                      padding: '6px 10px',
+                      fontSize: '0.84rem',
+                      fontWeight: 600
+                    }}
+                  >
+                    <span>
+                      <span>{aliasName}</span>
+                      <span style={{ color: 'var(--primary)', margin: '0 8px' }}>&rarr;</span>
+                      <strong>{targetName}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm btn-icon-only"
+                      onClick={() => {
+                        const copy = { ...locationAliases };
+                        delete copy[aliasName];
+                        onUpdateLocationAliases(copy);
+                      }}
+                      title="Remove alias"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                className="form-input"
+                style={{ flex: 1, minWidth: 140 }}
+                placeholder="Sheet Name (e.g., Kolkata)"
+                value={newAliasFrom}
+                onChange={(e) => setNewAliasFrom(e.target.value)}
+              />
+              <input
+                type="text"
+                list="location-target-options"
+                className="form-input"
+                style={{ flex: 1, minWidth: 140 }}
+                placeholder="Merge into (e.g., Howrah)"
+                value={newAliasTo}
+                onChange={(e) => setNewAliasTo(e.target.value)}
+              />
+              <datalist id="location-target-options">
+                {Array.from(new Set(rooms.map(r => r.building).filter(Boolean))).map(b => (
+                  <option key={b} value={b} />
+                ))}
+              </datalist>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  const from = newAliasFrom.trim();
+                  const to = newAliasTo.trim();
+                  if (from && to && from.toLowerCase() !== to.toLowerCase()) {
+                    onUpdateLocationAliases({ ...locationAliases, [from]: to });
+                    setNewAliasFrom('');
+                    setNewAliasTo('');
+                  }
+                }}
+              >
+                <Plus size={14} />
+                <span>Merge</span>
               </button>
             </div>
           </div>
