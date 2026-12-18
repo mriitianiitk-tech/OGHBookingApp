@@ -47,6 +47,17 @@ export default function TimelineView({
   const buildingRooms = rooms.filter(r => r.building === currentBuilding && !r.hiddenInMatrix);
   const totalCapacity = Math.max(buildingRooms.length, 1);
 
+  // Generate array of visible dates BEFORE buildCumulativeSegments uses timelineStartMs / timelineEndMs
+  const dates = [];
+  for (let i = 0; i < daysCount; i++) {
+    const d = new Date(startDate.getTime() + i * 86400000);
+    dates.push(d);
+  }
+
+  const timelineStartMs = startDate.getTime();
+  const timelineEndMs = timelineStartMs + daysCount * 86400000;
+  const totalTimelineDuration = daysCount * 86400000;
+
   const buildCumulativeSegments = () => {
     const boundaries = new Set([timelineStartMs, timelineEndMs]);
 
@@ -135,17 +146,6 @@ export default function TimelineView({
   const highDemandSegments = cumulativeSegments.filter(
     s => s.totalDemand > 0 && (s.totalDemand / totalCapacity >= 0.75 || s.totalDemand >= totalCapacity)
   );
-
-  // Generate array of visible dates
-  const dates = [];
-  for (let i = 0; i < daysCount; i++) {
-    const d = new Date(startDate.getTime() + i * 86400000);
-    dates.push(d);
-  }
-
-  const timelineStartMs = startDate.getTime();
-  const timelineEndMs = timelineStartMs + daysCount * 86400000;
-  const totalTimelineDuration = daysCount * 86400000;
 
   // Navigation handlers
   const handlePrev = () => {
