@@ -24,6 +24,7 @@ export default function MultiRoomModal({
   });
 
   const [selectedRoomIds, setSelectedRoomIds] = useState([]);
+  const [allowOverlap, setAllowOverlap] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
   useEffect(() => {
@@ -58,6 +59,7 @@ export default function MultiRoomModal({
         });
       }
       setSelectedRoomIds([]);
+      setAllowOverlap(false);
       setErrorMessage('');
     }
   }, [isOpen, initialRequestData, currentBuilding]);
@@ -66,27 +68,32 @@ export default function MultiRoomModal({
 
   const isMaintenance = formData.category === 'Maintenance';
 
-  // Compute available rooms for given checkIn and checkOut
-  const getAvailableRooms = () => {
-    if (!formData.checkIn || !formData.checkOut) return [];
-    const start = new Date(formData.checkIn).getTime();
-    const end = new Date(formData.checkOut).getTime();
+  // Compute all rooms for targetBuilding along with any overlapping bookings for the chosen interval
+  const getRoomsWithConflicts = () => {
+    const start = formData.checkIn ? new Date(formData.checkIn).getTime() : NaN;
+    const end = formData.checkOut ? new Date(formData.checkOut).getTime() : NaN;
+    const validInterval = !isNaN(start) && !isNaN(end) && start < end;
 
-    if (isNaN(start) || isNaN(end) || start >= end) return [];
-
-    return rooms.filter(r => {
-      if (r.building !== targetBuilding) return false;
-      // Check if room has any overlap
-      const hasConflict = (r.bookings || []).some(b => {
-        const bStart = new Date(b.checkIn).getTime();
-        const bEnd = new Date(b.checkOut).getTime();
-        return start < bEnd && end > bStart;
-      });
-      return !hasConflict;
-    });
+    return rooms
+      .filter(r => r.building === targetBuilding && !r.hiddenInMatrix)
+      .map(r => {
+        const conflicts = validInterval
+          ? (r.bookings || []).filter(b => {
+              const bStart = new Date(b.checkIn).getTime();
+              const bEnd = new Date(b.checkOut).getTime();
+              return start < bEnd && end > bStart;
+            })
+          : [];
+        return { room: r, conflicts };
+      })
+      .sort((a, b) => (a.conflicts.length > 0 ? 1 : 0) - (b.conflicts.length > 0 ? 1 : 0));
   };
 
-  const availableRooms = getAvailableRooms();
+  const roomsWithConflicts = getRoomsWithConflicts();
+  const availableRooms = roomsWithConflicts.filter(x => x.conflicts.length === 0).map(x => x.room);
+  const selectedConflicts = roomsWithConflicts.filter(
+    x => selectedRoomIds.includes(x.room.id) && x.conflicts.length > 0
+  );
 
   const toggleRoomSelection = (roomId) => {
     setSelectedRoomIds(prev => 
@@ -112,7 +119,12 @@ export default function MultiRoomModal({
     }
 
     if (selectedRoomIds.length === 0) {
-      setErrorMessage('Please select at least one available room.');
+      setErrorMessage('Please select at least one room.');
+      return;
+    }
+
+    if (selectedConflicts.length > 0 && !allowOverlap) {
+      setErrorMessage('Selected room(s) have overlapping bookings. Check "Allow intentional overlap" below to override.');
       return;
     }
 
@@ -277,7 +289,10 @@ export default function MultiRoomModal({
                   className="form-input" 
                   required
                   value={formData.checkIn}
-                  onChange={(e) => setFormData({ ...formData, checkIn: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData(prev => ({ ...prev, checkIn: val }));
+                  }}
                 />
               </div>
               <div className="form-group">
@@ -287,7 +302,10 @@ export default function MultiRoomModal({
                   className="form-input" 
                   required
                   value={formData.checkOut}
-                  onChange={(e) => setFormData({ ...formData, checkOut: e.target.value })}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setFormData(prev => ({ ...prev, checkOut: val }));
+                  }}
                 />
               </div>
             </div>
@@ -297,7 +315,7 @@ export default function MultiRoomModal({
           <div style={{ background: 'var(--bg-subtle)', padding: 16, borderRadius: 'var(--radius-sm)', marginBottom: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h4 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--primary)' }}>
-                3. Select Available Rooms ({selectedRoomIds.length} of {availableRooms.length} Selected)
+                3. Select Rooms ({selectedRoomIds.length} Selected • {availableRooms.length} Vacant)
               </h4>
               {availableRooms.length > 0 && (
                 <button 
@@ -305,46 +323,57 @@ export default function MultiRoomModal({
                   className="btn btn-secondary btn-sm"
                   onClick={handleSelectAll}
                 >
-                  {selectedRoomIds.length === availableRooms.length ? 'Deselect All' : 'Select All Available'}
+                  {selectedRoomIds.length === availableRooms.length ? 'Deselect All' : 'Select All Vacant'}
                 </button>
               )}
             </div>
 
-            {availableRooms.length === 0 ? (
+            {roomsWithConflicts.length === 0 ? (
               <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>
-                No rooms are fully vacant for the selected date interval.
+                No rooms configured for {targetBuilding}.
               </div>
             ) : (
               <div style={{ 
                 display: 'grid', 
-                gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', 
+                gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', 
                 gap: 10,
-                maxHeight: 220,
+                maxHeight: 240,
                 overflowY: 'auto',
                 padding: 4
               }}>
-                {availableRooms.map(r => {
+                {roomsWithConflicts.map(({ room: r, conflicts }) => {
                   const isChecked = selectedRoomIds.includes(r.id);
+                  const hasConflict = conflicts.length > 0;
                   return (
                     <div 
                       key={r.id} 
                       onClick={() => toggleRoomSelection(r.id)}
+                      title={hasConflict ? `Conflict: ${conflicts.map(c => c.name).join(', ')}` : 'Vacant'}
                       style={{
                         display: 'flex',
-                        alignItems: 'center',
+                        alignItems: 'flex-start',
                         gap: 8,
-                        padding: '8px 12px',
-                        background: isChecked ? 'var(--primary-glow)' : 'var(--bg-surface)',
-                        border: `1px solid ${isChecked ? 'var(--primary)' : 'var(--card-border)'}`,
+                        padding: '8px 10px',
+                        background: isChecked
+                          ? (hasConflict ? 'rgba(239, 68, 68, 0.14)' : 'var(--primary-glow)')
+                          : (hasConflict ? 'rgba(245, 158, 11, 0.08)' : 'var(--bg-surface)'),
+                        border: `1px solid ${isChecked ? (hasConflict ? '#ef4444' : 'var(--primary)') : (hasConflict ? 'rgba(245, 158, 11, 0.45)' : 'var(--card-border)')}`,
                         borderRadius: 'var(--radius-sm)',
                         cursor: 'pointer',
                         transition: 'all 0.15s'
                       }}
                     >
-                      {isChecked ? <CheckSquare size={16} color="var(--primary)" /> : <Square size={16} color="var(--text-muted)" />}
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.9rem' }}>Room {r.id}</div>
+                      <div style={{ paddingTop: 2 }}>
+                        {isChecked ? <CheckSquare size={16} color={hasConflict ? '#ef4444' : 'var(--primary)'} /> : <Square size={16} color="var(--text-muted)" />}
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: '0.88rem' }}>Room {r.id}</div>
                         <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>{r.type}</div>
+                        {hasConflict && (
+                          <div style={{ fontSize: '0.68rem', fontWeight: 700, color: '#d97706', marginTop: 2 }}>
+                            Overlap: {conflicts[0].name}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -352,6 +381,35 @@ export default function MultiRoomModal({
               </div>
             )}
           </div>
+
+          {selectedConflicts.length > 0 && (
+            <div style={{
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '10px 12px',
+              marginBottom: 12,
+              fontSize: '0.82rem'
+            }}>
+              <div style={{ fontWeight: 700, color: '#dc2626', marginBottom: 4 }}>
+                Booking Intersection Warning:
+              </div>
+              <div style={{ color: 'var(--text-main)', marginBottom: 8 }}>
+                {selectedConflicts.map(x => `Room ${x.room.id} (${x.conflicts.map(c => c.name).join(', ')})`).join(' • ')} already has a booking during this interval.
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, cursor: 'pointer', color: '#dc2626' }}>
+                <input
+                  type="checkbox"
+                  checked={allowOverlap}
+                  onChange={(e) => {
+                    setAllowOverlap(e.target.checked);
+                    if (e.target.checked) setErrorMessage('');
+                  }}
+                />
+                <span>Allow intentional overlap (override conflict)</span>
+              </label>
+            </div>
+          )}
 
           {errorMessage && (
             <div style={{ color: 'var(--booked)', fontSize: '0.84rem', fontWeight: 600, marginBottom: 12 }}>

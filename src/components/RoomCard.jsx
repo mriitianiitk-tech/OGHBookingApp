@@ -131,7 +131,12 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
 
         <div className="card-status-pill">
           {status === 'occupied' && (
-            <span className="status-label occupied">Occupied</span>
+            <span
+              className="status-label occupied"
+              title={`1 active + ${futureBookingsCount} upcoming booking(s)`}
+            >
+              {futureBookingsCount > 0 ? `1 + ${futureBookingsCount} Next` : '1 Active'}
+            </span>
           )}
           {status === 'upcoming-24h' && (
             <span className="status-label upcoming" title="Check-in arriving within 24 hours">

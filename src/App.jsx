@@ -414,7 +414,49 @@ export default function App() {
     }
   };
 
-  // Reset a booked request back to Pending
+  // Refuse a pending request and write back Status = Refused to Google Sheet
+  const handleRefuseRequest = async (req) => {
+    if (!req || !req.rowIndex) return;
+    const reason = window.prompt(
+      `Refuse request for "${req.guestName}"?\nOptional reason (leave blank if none):`,
+      ''
+    );
+    if (reason === null) return; // User cancelled
+
+    const cleanReason = reason.trim();
+    const refusedAtStr = new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+
+    setRequests(prev => {
+      const next = prev.map(item =>
+        item.rowIndex === req.rowIndex
+          ? { ...item, status: 'Refused', allottedRooms: cleanReason, bookedAt: refusedAtStr }
+          : item
+      );
+      saveCachedRequests(next);
+      return next;
+    });
+
+    const wbRes = await updateSheetRequestStatus({
+      scriptUrl,
+      rowIndex: req.rowIndex,
+      status: 'Refused',
+      allottedRooms: cleanReason,
+      bookedAt: refusedAtStr
+    });
+
+    if (!wbRes.success) {
+      setRequestsError(`Marked Refused in app, but Google Sheet write-back failed: ${wbRes.error}`);
+    }
+  };
+
+  // Reset a booked/refused request back to Pending
   const handleResetRequestStatus = async (req) => {
     if (!window.confirm(`Mark request for "${req.guestName}" back to Pending?`)) return;
 
@@ -510,10 +552,11 @@ export default function App() {
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   const pendingRequestsCount = requests.filter(r => {
-    const isBooked = ['booked', 'allotted'].includes(String(r.status || '').toLowerCase());
+    const st = String(r.status || '').toLowerCase();
+    const isHandled = ['booked', 'allotted', 'refused'].includes(st);
     const endISO = r.dateToISO || r.dateFromISO;
     const isPast = Boolean(endISO && endISO < todayISO);
-    return !isBooked && !isPast;
+    return !isHandled && !isPast;
   }).length;
 
   return (
@@ -574,6 +617,7 @@ export default function App() {
             setIsMultiBookOpen(true);
           }}
           onLinkExistingBooking={handleLinkExistingBooking}
+          onRefuseRequest={handleRefuseRequest}
           onResetRequestStatus={handleResetRequestStatus}
         />
       )}
@@ -619,6 +663,7 @@ export default function App() {
         isOpen={isTimelineOpen}
         onClose={() => setIsTimelineOpen(false)}
         rooms={rooms}
+        requests={requests}
         currentBuilding={currentBuilding}
       />
 

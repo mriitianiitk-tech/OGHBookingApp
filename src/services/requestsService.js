@@ -117,7 +117,12 @@ export async function updateSheetRequestStatus({
         'Content-Type': 'text/plain;charset=utf-8'
       },
       body: JSON.stringify({
-        action: status === 'Pending' ? 'markPending' : 'markBooked',
+        action:
+          status === 'Pending'
+            ? 'markPending'
+            : status === 'Refused'
+              ? 'markRefused'
+              : 'markBooked',
         rowIndex,
         status,
         allottedRooms,

@@ -2672,3 +2672,28 @@ body {
   color: var(--primary);
   font-size: 0.84rem;
 }
+
+
+/* --- REFUSED REQUESTS & CUMULATIVE TIMELINE --- */
+.req-pill.refused {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.req-status-badge.refused {
+  background: rgba(239, 68, 68, 0.16);
+  color: #dc2626;
+}
+
+.req-item-card.is-refused {
+  border-left: 4px solid #ef4444;
+}
+
+.req-refused-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: #dc2626;
+  font-weight: 600;
+}

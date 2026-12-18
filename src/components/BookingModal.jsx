@@ -28,7 +28,16 @@ export default function BookingModal({
 
   const [editingId, setEditingId] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
+  const [allowOverlap, setAllowOverlap] = useState(false);
   const [showPastBookings, setShowPastBookings] = useState(false);
+
+  const toLocalDateTimeInput = (dateVal) => {
+    if (!dateVal) return '';
+    const d = new Date(dateVal);
+    if (isNaN(d.getTime())) return '';
+    const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+    return local.toISOString().slice(0, 16);
+  };
 
   // Reset form when modal opens or room changes
   useEffect(() => {
@@ -54,6 +63,7 @@ export default function BookingModal({
       checkOut: tmrw
     });
     setEditingId(null);
+    setAllowOverlap(false);
     setErrorMessage('');
   };
 
@@ -77,6 +87,7 @@ export default function BookingModal({
 
   const handleEditClick = (booking) => {
     setEditingId(booking.id);
+    setAllowOverlap(false);
     setFormData({
       id: booking.id,
       category: booking.category || 'On Duty',
@@ -85,11 +96,24 @@ export default function BookingModal({
       mobile: booking.mobile || '',
       place: booking.place || '',
       arrivalFrom: booking.arrivalFrom || '',
-      checkIn: booking.checkIn ? new Date(booking.checkIn).toISOString().slice(0, 16) : '',
-      checkOut: booking.checkOut ? new Date(booking.checkOut).toISOString().slice(0, 16) : ''
+      checkIn: toLocalDateTimeInput(booking.checkIn),
+      checkOut: toLocalDateTimeInput(booking.checkOut)
     });
     setErrorMessage('');
   };
+
+  const overlappingBookings = useMemo(() => {
+    if (!room || !formData.checkIn || !formData.checkOut) return [];
+    const start = new Date(formData.checkIn).getTime();
+    const end = new Date(formData.checkOut).getTime();
+    if (isNaN(start) || isNaN(end) || start >= end) return [];
+    return (room.bookings || []).filter(b => {
+      if (editingId && b.id === editingId) return false;
+      const bStart = new Date(b.checkIn).getTime();
+      const bEnd = new Date(b.checkOut).getTime();
+      return start < bEnd && end > bStart;
+    });
+  }, [room, formData.checkIn, formData.checkOut, editingId]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -103,16 +127,8 @@ export default function BookingModal({
       return;
     }
 
-    // Check overlap with other bookings for this room
-    const hasOverlap = (room.bookings || []).some(b => {
-      if (editingId && b.id === editingId) return false;
-      const bStart = new Date(b.checkIn).getTime();
-      const bEnd = new Date(b.checkOut).getTime();
-      return start < bEnd && end > bStart;
-    });
-
-    if (hasOverlap) {
-      setErrorMessage('Dates conflict with an existing booking in this room.');
+    if (overlappingBookings.length > 0 && !allowOverlap) {
+      setErrorMessage('Dates conflict with an existing booking in this room. Check "Allow intentional overlap" below to override.');
       return;
     }
 
@@ -354,7 +370,10 @@ export default function BookingModal({
                 className="form-input"
                 required
                 value={formData.checkIn}
-                onChange={(e) => setFormData({ ...formData, checkIn: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFormData(prev => ({ ...prev, checkIn: val }));
+                }}
               />
             </div>
             <div className="form-group">
@@ -364,7 +383,10 @@ export default function BookingModal({
                 className="form-input"
                 required
                 value={formData.checkOut}
-                onChange={(e) => setFormData({ ...formData, checkOut: e.target.value })}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setFormData(prev => ({ ...prev, checkOut: val }));
+                }}
               />
             </div>
           </div>
@@ -388,6 +410,36 @@ export default function BookingModal({
                   Stay crosses <strong>{surgeMetrics.peakDays} peak day{surgeMetrics.peakDays > 1 ? 's' : ''}</strong> ({surgeMetrics.reasons.join(', ')}). Expect high VIP arrival pressure.
                 </span>
               </div>
+            </div>
+          )}
+
+          {overlappingBookings.length > 0 && (
+            <div style={{
+              background: 'rgba(239, 68, 68, 0.1)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '10px 12px',
+              marginBottom: 12,
+              fontSize: '0.82rem'
+            }}>
+              <div style={{ fontWeight: 700, color: '#dc2626', marginBottom: 4 }}>
+                Booking Intersection Detected ({overlappingBookings.length}):
+              </div>
+              <div style={{ color: 'var(--text-main)', marginBottom: 8 }}>
+                Overlaps with{' '}
+                {overlappingBookings.map(b => `${b.name} (${formatDateTimeDDMMYYYY(b.checkIn)} → ${formatDateTimeDDMMYYYY(b.checkOut)})`).join(', ')}
+              </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, cursor: 'pointer', color: '#dc2626' }}>
+                <input
+                  type="checkbox"
+                  checked={allowOverlap}
+                  onChange={(e) => {
+                    setAllowOverlap(e.target.checked);
+                    if (e.target.checked) setErrorMessage('');
+                  }}
+                />
+                <span>Allow intentional overlap (override conflict)</span>
+              </label>
             </div>
           )}
 

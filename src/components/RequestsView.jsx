@@ -16,7 +16,8 @@ import {
   RotateCcw,
   History,
   ArrowUpDown,
-  Users
+  Users,
+  XCircle
 } from 'lucide-react';
 import LinkBookingModal from './LinkBookingModal';
 import RequesterSummary from './RequesterSummary';
@@ -43,11 +44,12 @@ export default function RequestsView({
   onRefresh,
   onQuickBook,
   onLinkExistingBooking,
+  onRefuseRequest,
   onResetRequestStatus
 }) {
   const [subView, setSubView] = useState('requests'); // 'requests' | 'requesters'
   const [buildingFilter, setBuildingFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'BOOKED' | 'REFUSED'
   const [sortBy, setSortBy] = useState('sheet'); // 'sheet' | 'rank' | 'date' | 'rooms'
   const [showPast, setShowPast] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -85,6 +87,12 @@ export default function RequestsView({
     return s === 'booked' || s === 'allotted';
   };
 
+  const isRefusedStatus = (status) => {
+    return String(status || '').trim().toLowerCase() === 'refused';
+  };
+
+  const isPendingStatus = (status) => !isBookedStatus(status) && !isRefusedStatus(status);
+
   // Requests filtered by building + past visibility (used for Dashboard KPIs & Date-wise summary)
   const buildingScopedRequests = useMemo(() => {
     return requests.filter(r => {
@@ -114,7 +122,10 @@ export default function RequestsView({
   const filteredRequests = useMemo(() => {
     const list = buildingScopedRequests.filter(r => {
       const booked = isBookedStatus(r.status);
-      if (statusFilter === 'PENDING' && booked) return false;
+      const refused = isRefusedStatus(r.status);
+      if (statusFilter === 'PENDING' && (booked || refused)) return false;
+      if (statusFilter === 'BOOKED' && !booked) return false;
+      if (statusFilter === 'REFUSED' && !refused) return false;
 
       if (selectedDateFilter) {
         if (!r.dateFromISO || !r.dateToISO) return false;
@@ -163,9 +174,11 @@ export default function RequestsView({
       totalRequests: buildingScopedRequests.length,
       pendingRequests: 0,
       bookedRequests: 0,
+      refusedRequests: 0,
       totalRooms: 0,
       pendingRooms: 0,
       bookedRooms: 0,
+      refusedRooms: 0,
       byCategory: {
         'On Duty': { req: 0, rooms: 0 },
         Personal: { req: 0, rooms: 0 },
@@ -177,12 +190,16 @@ export default function RequestsView({
     buildingScopedRequests.forEach(r => {
       const roomsCount = Number(r.roomsAsked) || 1;
       const booked = isBookedStatus(r.status);
+      const refused = isRefusedStatus(r.status);
       const bucket = getDashboardCategoryBucket(r.category);
 
       stats.totalRooms += roomsCount;
       if (booked) {
         stats.bookedRequests += 1;
         stats.bookedRooms += roomsCount;
+      } else if (refused) {
+        stats.refusedRequests += 1;
+        stats.refusedRooms += roomsCount;
       } else {
         stats.pendingRequests += 1;
         stats.pendingRooms += roomsCount;
@@ -199,8 +216,12 @@ export default function RequestsView({
   const dateSummary = useMemo(() => {
     const scoped =
       statusFilter === 'PENDING'
-        ? buildingScopedRequests.filter(r => !isBookedStatus(r.status))
-        : buildingScopedRequests;
+        ? buildingScopedRequests.filter(r => isPendingStatus(r.status))
+        : statusFilter === 'BOOKED'
+          ? buildingScopedRequests.filter(r => isBookedStatus(r.status))
+          : statusFilter === 'REFUSED'
+            ? buildingScopedRequests.filter(r => isRefusedStatus(r.status))
+            : buildingScopedRequests;
     const summary = buildDateWiseSummary(scoped);
     return showPast ? summary : summary.filter(row => row.date >= todayISO);
   }, [buildingScopedRequests, statusFilter, showPast, todayISO]);
@@ -452,6 +473,9 @@ export default function RequestsView({
           <div className="req-kpi-sub">
             <span className="req-pill pending">{kpis.pendingRequests} Pending</span>
             <span className="req-pill booked">{kpis.bookedRequests} Booked</span>
+            {kpis.refusedRequests > 0 && (
+              <span className="req-pill refused">{kpis.refusedRequests} Refused</span>
+            )}
           </div>
         </div>
 
@@ -588,19 +612,33 @@ export default function RequestsView({
             </h3>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ArrowUpDown size={14} color="var(--text-muted)" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <select
               className="custom-select-compact"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              title="Sort requests"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              title="Filter requests by status"
             >
-              <option value="sheet">Sort: Sheet Order</option>
-              <option value="rank">Sort: Rank Priority</option>
-              <option value="date">Sort: Check-in Date</option>
-              <option value="rooms">Sort: Rooms Asked</option>
+              <option value="ALL">Status: All ({buildingScopedRequests.length})</option>
+              <option value="PENDING">Pending ({kpis.pendingRequests})</option>
+              <option value="BOOKED">Booked ({kpis.bookedRequests})</option>
+              <option value="REFUSED">Refused ({kpis.refusedRequests})</option>
             </select>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <ArrowUpDown size={14} color="var(--text-muted)" />
+              <select
+                className="custom-select-compact"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                title="Sort requests"
+              >
+                <option value="sheet">Sort: Sheet Order</option>
+                <option value="rank">Sort: Rank Priority</option>
+                <option value="date">Sort: Check-in Date</option>
+                <option value="rooms">Sort: Rooms Asked</option>
+              </select>
+            </div>
           </div>
         </div>
 
@@ -614,16 +652,17 @@ export default function RequestsView({
           <div className="req-cards-list">
             {filteredRequests.map(req => {
               const booked = isBookedStatus(req.status);
+              const refused = isRefusedStatus(req.status);
               const past = isPastRequest(req);
               const parsed = parseRemarksDetails(req.remarks);
               return (
-                <div key={req.id} className={`req-item-card ${booked ? 'is-booked' : ''} ${past ? 'is-past' : ''}`}>
+                <div key={req.id} className={`req-item-card ${booked ? 'is-booked' : refused ? 'is-refused' : ''} ${past ? 'is-past' : ''}`}>
                   <div className="req-item-main">
                     <div className="req-item-top">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span className={`req-status-badge ${booked ? 'booked' : 'pending'}`}>
-                          {booked ? <CheckCircle2 size={13} /> : <Clock size={13} />}
-                          <span>{booked ? 'Booked' : 'Pending'}</span>
+                        <span className={`req-status-badge ${booked ? 'booked' : refused ? 'refused' : 'pending'}`}>
+                          {booked ? <CheckCircle2 size={13} /> : refused ? <XCircle size={13} /> : <Clock size={13} />}
+                          <span>{booked ? 'Booked' : refused ? 'Refused' : 'Pending'}</span>
                         </span>
                         <span className={`req-bldg-badge ${req.building === 'ORH' ? 'orh' : req.building === 'OGH' ? 'ogh' : 'other'}`}>
                           {req.building}
@@ -677,19 +716,29 @@ export default function RequestsView({
                         </span>
                       </div>
                     )}
+
+                    {refused && (
+                      <div className="req-refused-info">
+                        <XCircle size={14} />
+                        <span>
+                          Refused{req.allottedRooms ? `: ${req.allottedRooms}` : ''}
+                          {req.bookedAt ? ` • ${req.bookedAt}` : ''}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="req-item-actions">
                     <button
-                      className={`btn btn-sm ${booked ? 'btn-secondary' : 'btn-primary'}`}
+                      className={`btn btn-sm ${booked || refused ? 'btn-secondary' : 'btn-primary'}`}
                       onClick={() => handleQuickBookClick(req)}
                       title="Open Multi-Room Booking pre-filled with this request"
                     >
                       <Zap size={14} />
-                      <span>{booked ? 'Book Again' : 'Quick Book'}</span>
+                      <span>{booked || refused ? 'Book Again' : 'Quick Book'}</span>
                     </button>
 
-                    {!booked && onLinkExistingBooking && (
+                    {!booked && !refused && onLinkExistingBooking && (
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => setLinkingRequest(req)}
@@ -700,7 +749,18 @@ export default function RequestsView({
                       </button>
                     )}
 
-                    {booked && onResetRequestStatus && (
+                    {!booked && !refused && onRefuseRequest && (
+                      <button
+                        className="btn btn-danger btn-sm"
+                        onClick={() => onRefuseRequest(req)}
+                        title="Refuse this request and update Google Sheet"
+                      >
+                        <XCircle size={14} />
+                        <span>Refuse</span>
+                      </button>
+                    )}
+
+                    {(booked || refused) && onResetRequestStatus && (
                       <button
                         className="btn btn-secondary btn-sm"
                         onClick={() => onResetRequestStatus(req)}

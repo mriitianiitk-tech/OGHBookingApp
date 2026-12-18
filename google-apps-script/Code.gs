@@ -166,6 +166,25 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    if (payload.action === 'markRefused') {
+      const reasonText = String(payload.allottedRooms || payload.reason || '');
+      const refusedAtText = payload.bookedAt || Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'dd-MM-yyyy HH:mm');
+
+      sheet.getRange(rowIndex, cols.statusCol).setValue('Refused');
+      sheet.getRange(rowIndex, cols.roomsCol).setValue(reasonText);
+      sheet.getRange(rowIndex, cols.bookedAtCol).setValue(refusedAtText);
+
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          success: true,
+          rowIndex: rowIndex,
+          status: 'Refused',
+          allottedRooms: reasonText,
+          bookedAt: refusedAtText
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     if (payload.action === 'markPending') {
       sheet.getRange(rowIndex, cols.statusCol).setValue('Pending');
       sheet.getRange(rowIndex, cols.roomsCol).setValue('');
