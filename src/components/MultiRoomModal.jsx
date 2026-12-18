@@ -24,6 +24,7 @@ export default function MultiRoomModal({
   });
 
   const [selectedRoomIds, setSelectedRoomIds] = useState([]);
+  const [customRoomNumbers, setCustomRoomNumbers] = useState('');
   const [allowOverlap, setAllowOverlap] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -59,6 +60,7 @@ export default function MultiRoomModal({
         });
       }
       setSelectedRoomIds([]);
+      setCustomRoomNumbers('');
       setAllowOverlap(false);
       setErrorMessage('');
     }
@@ -109,6 +111,12 @@ export default function MultiRoomModal({
     }
   };
 
+  const customRoomsList = customRoomNumbers
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean);
+  const totalSelectedCount = selectedRoomIds.length + customRoomsList.length;
+
   const handleSubmit = (e) => {
     e.preventDefault();
     const start = new Date(formData.checkIn).getTime();
@@ -118,8 +126,8 @@ export default function MultiRoomModal({
       return;
     }
 
-    if (selectedRoomIds.length === 0) {
-      setErrorMessage('Please select at least one room.');
+    if (totalSelectedCount === 0) {
+      setErrorMessage('Please select at least one room or enter a custom/online room number.');
       return;
     }
 
@@ -137,7 +145,11 @@ export default function MultiRoomModal({
       checkOut: new Date(formData.checkOut).toISOString()
     }));
 
-    onSaveMultiBookings(bookingsToCreate, initialRequestData);
+    const requestPayload = initialRequestData
+      ? { ...initialRequestData, targetBuilding, customRooms: customRoomsList }
+      : null;
+
+    onSaveMultiBookings(bookingsToCreate, requestPayload);
     onClose();
   };
 
@@ -380,6 +392,20 @@ export default function MultiRoomModal({
                 })}
               </div>
             )}
+            {initialRequestData && (
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px solid var(--card-border)' }}>
+                <label style={{ display: 'block', fontSize: '0.8rem', fontWeight: 700, marginBottom: 4 }}>
+                  Custom / Online Room Number(s) (Optional — not added to offline Room Matrix)
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  placeholder="e.g., 102, 103, 201A (comma-separated)"
+                  value={customRoomNumbers}
+                  onChange={(e) => setCustomRoomNumbers(e.target.value)}
+                />
+              </div>
+            )}
           </div>
 
           {selectedConflicts.length > 0 && (
@@ -421,8 +447,8 @@ export default function MultiRoomModal({
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={selectedRoomIds.length === 0}>
-              Confirm All {selectedRoomIds.length} Bookings
+            <button type="submit" className="btn btn-primary" disabled={totalSelectedCount === 0}>
+              Confirm All {totalSelectedCount} Room(s)
             </button>
           </div>
         </form>

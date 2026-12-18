@@ -375,7 +375,12 @@ export default function App() {
     persistRooms(updatedRooms);
 
     if (requestMeta && requestMeta.rowIndex) {
-      const allottedRoomsList = newBookings.map(b => `${b.building}-${b.roomId}`);
+      const offlineTokens = newBookings.map(b => `${b.building}-${b.roomId}`);
+      const customBuilding = requestMeta.targetBuilding || requestMeta.building || 'OGH';
+      const customTokens = (requestMeta.customRooms || []).map(cr =>
+        cr.includes('-') ? cr : `${customBuilding}-${cr}`
+      );
+      const allottedRoomsList = [...offlineTokens, ...customTokens];
       const allottedRoomsStr = allottedRoomsList.join(', ');
       const bookedAtStr = new Date().toLocaleString('en-IN', {
         day: '2-digit',
