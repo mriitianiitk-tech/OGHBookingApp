@@ -81,6 +81,19 @@ export default function BookingModal({
     }
   }, [formData.checkIn, formData.checkOut]);
 
+  const overlappingBookings = useMemo(() => {
+    if (!room || !formData.checkIn || !formData.checkOut) return [];
+    const start = new Date(formData.checkIn).getTime();
+    const end = new Date(formData.checkOut).getTime();
+    if (isNaN(start) || isNaN(end) || start >= end) return [];
+    return (room.bookings || []).filter(b => {
+      if (editingId && b.id === editingId) return false;
+      const bStart = new Date(b.checkIn).getTime();
+      const bEnd = new Date(b.checkOut).getTime();
+      return start < bEnd && end > bStart;
+    });
+  }, [room, formData.checkIn, formData.checkOut, editingId]);
+
   if (!isOpen || !room) return null;
 
   const isMaintenance = formData.category === 'Maintenance';
@@ -101,19 +114,6 @@ export default function BookingModal({
     });
     setErrorMessage('');
   };
-
-  const overlappingBookings = useMemo(() => {
-    if (!room || !formData.checkIn || !formData.checkOut) return [];
-    const start = new Date(formData.checkIn).getTime();
-    const end = new Date(formData.checkOut).getTime();
-    if (isNaN(start) || isNaN(end) || start >= end) return [];
-    return (room.bookings || []).filter(b => {
-      if (editingId && b.id === editingId) return false;
-      const bStart = new Date(b.checkIn).getTime();
-      const bEnd = new Date(b.checkOut).getTime();
-      return start < bEnd && end > bStart;
-    });
-  }, [room, formData.checkIn, formData.checkOut, editingId]);
 
   const handleSubmit = (e) => {
     e.preventDefault();
