@@ -81,7 +81,7 @@ export default function TimelineView({
     requests.forEach(req => {
       if ((req.building || 'OGH') !== currentBuilding) return;
       const st = String(req.status || '').toLowerCase();
-      if (st === 'booked' || st === 'allotted' || st === 'refused') return;
+      if (st === 'booked' || st === 'allotted' || st === 'refused' || st === 'cancelled') return;
       if (!req.dateFromISO || !req.dateToISO) return;
 
       const parsed = parseRemarksDetails(req.remarks);

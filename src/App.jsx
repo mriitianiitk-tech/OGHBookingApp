@@ -275,12 +275,23 @@ export default function App() {
     setIsLoggedIn(false);
   };
 
-  // Save or Update Single Room Booking
-  const handleSaveBooking = (bookingData, editingId) => {
+  // Save, Update, or Move Single Room Booking
+  const handleSaveBooking = (bookingData, editingId, originalLocation = null) => {
+    const isMove =
+      editingId &&
+      originalLocation &&
+      (originalLocation.roomId !== bookingData.roomId || originalLocation.building !== bookingData.building);
+
     const updatedRooms = rooms.map(r => {
+      let currentBookings = [...(r.bookings || [])];
+
+      if (isMove && r.id === originalLocation.roomId && r.building === originalLocation.building) {
+        currentBookings = currentBookings.filter(b => b.id !== editingId);
+        return { ...r, bookings: currentBookings };
+      }
+
       if (r.id === bookingData.roomId && r.building === bookingData.building) {
-        const currentBookings = [...(r.bookings || [])];
-        if (editingId) {
+        if (editingId && !isMove) {
           const index = currentBookings.findIndex(b => b.id === editingId);
           if (index !== -1) {
             currentBookings[index] = { ...bookingData, id: editingId };
@@ -288,7 +299,7 @@ export default function App() {
         } else {
           currentBookings.push({
             ...bookingData,
-            id: `bk_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
+            id: editingId || `bk_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
           });
         }
         return { ...r, bookings: currentBookings };
@@ -316,23 +327,38 @@ export default function App() {
     persistRooms(updatedRooms);
   };
 
-  // Save Multi-Room Delegation Bookings (also handles Quick Book from Requests)
+  // Save Multi-Room Delegation Bookings (also handles Quick Book & Change Booking from Requests)
   const handleSaveMultiBookings = async (newBookings, requestMeta = null) => {
     const updatedRooms = rooms.map(r => {
+      let nextBookings = [...(r.bookings || [])];
+
+      // If changing booking for an existing request, remove previous bookings tied to this request
+      if (requestMeta && requestMeta.isChangingBooking && requestMeta.requestId) {
+        const prevTokens = String(requestMeta.previousAllottedRooms || '')
+          .split(',')
+          .map(s => s.trim())
+          .filter(Boolean);
+        const roomToken = `${r.building}-${r.id}`;
+        nextBookings = nextBookings.filter(b => {
+          if (b.requestId && b.requestId === requestMeta.requestId) return false;
+          if (prevTokens.includes(roomToken) && b.name === requestMeta.name) return false;
+          return true;
+        });
+      }
+
       const matchingBookings = newBookings.filter(nb => nb.roomId === r.id && nb.building === r.building);
       if (matchingBookings.length > 0) {
-        return {
-          ...r,
-          bookings: [
-            ...(r.bookings || []),
-            ...matchingBookings.map(nb => ({
-              ...nb,
-              id: `mb_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
-            }))
-          ]
-        };
+        nextBookings = [
+          ...nextBookings,
+          ...matchingBookings.map(nb => ({
+            ...nb,
+            requestId: requestMeta?.requestId || undefined,
+            id: `mb_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`
+          }))
+        ];
       }
-      return r;
+
+      return { ...r, bookings: nextBookings };
     });
 
     persistRooms(updatedRooms);
@@ -456,7 +482,68 @@ export default function App() {
     }
   };
 
-  // Reset a booked/refused request back to Pending
+  // Cancel a pending or booked request (and optionally remove linked room bookings)
+  const handleCancelRequest = async (req) => {
+    if (!req || !req.rowIndex) return;
+    const reason = window.prompt(
+      `Cancel request for "${req.guestName}"?\nOptional cancellation reason (leave blank if none):`,
+      ''
+    );
+    if (reason === null) return;
+
+    const isBooked = ['booked', 'allotted'].includes(String(req.status || '').toLowerCase());
+    if (isBooked && window.confirm(`Also remove the allotted room booking(s) (${req.allottedRooms || req.guestName}) from the Room Matrix?`)) {
+      const tokens = String(req.allottedRooms || '')
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      const cleanedRooms = rooms.map(r => {
+        const roomToken = `${r.building}-${r.id}`;
+        const filtered = (r.bookings || []).filter(b => {
+          if (b.requestId && b.requestId === req.id) return false;
+          if (tokens.includes(roomToken) && b.name === req.guestName) return false;
+          return true;
+        });
+        return filtered.length !== (r.bookings || []).length ? { ...r, bookings: filtered } : r;
+      });
+      persistRooms(cleanedRooms);
+    }
+
+    const cleanReason = reason.trim();
+    const cancelledAtStr = new Date().toLocaleString('en-IN', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false
+    });
+
+    setRequests(prev => {
+      const next = prev.map(item =>
+        item.rowIndex === req.rowIndex
+          ? { ...item, status: 'Cancelled', allottedRooms: cleanReason, bookedAt: cancelledAtStr }
+          : item
+      );
+      saveCachedRequests(next);
+      return next;
+    });
+
+    const wbRes = await updateSheetRequestStatus({
+      scriptUrl,
+      rowIndex: req.rowIndex,
+      status: 'Cancelled',
+      allottedRooms: cleanReason,
+      bookedAt: cancelledAtStr
+    });
+
+    if (!wbRes.success) {
+      setRequestsError(`Marked Cancelled in app, but Google Sheet write-back failed: ${wbRes.error}`);
+    }
+  };
+
+  // Reset a booked/refused/cancelled request back to Pending
   const handleResetRequestStatus = async (req) => {
     if (!window.confirm(`Mark request for "${req.guestName}" back to Pending?`)) return;
 
@@ -618,6 +705,7 @@ export default function App() {
           }}
           onLinkExistingBooking={handleLinkExistingBooking}
           onRefuseRequest={handleRefuseRequest}
+          onCancelRequest={handleCancelRequest}
           onResetRequestStatus={handleResetRequestStatus}
         />
       )}
@@ -629,6 +717,8 @@ export default function App() {
         isOpen={bookingModalState.isOpen}
         onClose={() => setBookingModalState({ isOpen: false, roomId: null, preIn: null, preOut: null })}
         room={selectedRoom}
+        rooms={rooms}
+        buildings={allBuildings}
         currentBuilding={currentBuilding}
         onSaveBooking={handleSaveBooking}
         onDeleteBooking={handleDeleteBooking}

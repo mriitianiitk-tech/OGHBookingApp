@@ -122,7 +122,9 @@ export async function updateSheetRequestStatus({
             ? 'markPending'
             : status === 'Refused'
               ? 'markRefused'
-              : 'markBooked',
+              : status === 'Cancelled'
+                ? 'markCancelled'
+                : 'markBooked',
         rowIndex,
         status,
         allottedRooms,

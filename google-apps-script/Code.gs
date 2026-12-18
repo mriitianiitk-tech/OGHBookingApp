@@ -185,6 +185,25 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    if (payload.action === 'markCancelled') {
+      const reasonText = String(payload.allottedRooms || payload.reason || '');
+      const cancelledAtText = payload.bookedAt || Utilities.formatDate(new Date(), ss.getSpreadsheetTimeZone(), 'dd-MM-yyyy HH:mm');
+
+      sheet.getRange(rowIndex, cols.statusCol).setValue('Cancelled');
+      sheet.getRange(rowIndex, cols.roomsCol).setValue(reasonText);
+      sheet.getRange(rowIndex, cols.bookedAtCol).setValue(cancelledAtText);
+
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          success: true,
+          rowIndex: rowIndex,
+          status: 'Cancelled',
+          allottedRooms: reasonText,
+          bookedAt: cancelledAtText
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     if (payload.action === 'markPending') {
       sheet.getRange(rowIndex, cols.statusCol).setValue('Pending');
       sheet.getRange(rowIndex, cols.roomsCol).setValue('');

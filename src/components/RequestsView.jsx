@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   RefreshCw,
   CalendarDays,
@@ -17,7 +17,10 @@ import {
   History,
   ArrowUpDown,
   Users,
-  XCircle
+  XCircle,
+  ChevronDown,
+  Ban,
+  ArrowLeftRight
 } from 'lucide-react';
 import LinkBookingModal from './LinkBookingModal';
 import RequesterSummary from './RequesterSummary';
@@ -45,11 +48,12 @@ export default function RequestsView({
   onQuickBook,
   onLinkExistingBooking,
   onRefuseRequest,
+  onCancelRequest,
   onResetRequestStatus
 }) {
   const [subView, setSubView] = useState('requests'); // 'requests' | 'requesters'
   const [buildingFilter, setBuildingFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'BOOKED' | 'REFUSED'
+  const [statusFilter, setStatusFilter] = useState('ALL'); // 'ALL' | 'PENDING' | 'BOOKED' | 'REFUSED' | 'CANCELLED'
   const [sortBy, setSortBy] = useState('sheet'); // 'sheet' | 'rank' | 'date' | 'rooms'
   const [showPast, setShowPast] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -57,6 +61,18 @@ export default function RequestsView({
   const [showConfig, setShowConfig] = useState(!scriptUrl);
   const [urlInput, setUrlInput] = useState(scriptUrl);
   const [linkingRequest, setLinkingRequest] = useState(null);
+  const [openActionMenuId, setOpenActionMenuId] = useState(null);
+  const actionMenuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (actionMenuRef.current && !actionMenuRef.current.contains(e.target)) {
+        setOpenActionMenuId(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const now = new Date();
   const todayISO = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -91,7 +107,12 @@ export default function RequestsView({
     return String(status || '').trim().toLowerCase() === 'refused';
   };
 
-  const isPendingStatus = (status) => !isBookedStatus(status) && !isRefusedStatus(status);
+  const isCancelledStatus = (status) => {
+    return String(status || '').trim().toLowerCase() === 'cancelled';
+  };
+
+  const isPendingStatus = (status) =>
+    !isBookedStatus(status) && !isRefusedStatus(status) && !isCancelledStatus(status);
 
   // Requests filtered by building + past visibility (used for Dashboard KPIs & Date-wise summary)
   const buildingScopedRequests = useMemo(() => {
@@ -123,9 +144,11 @@ export default function RequestsView({
     const list = buildingScopedRequests.filter(r => {
       const booked = isBookedStatus(r.status);
       const refused = isRefusedStatus(r.status);
-      if (statusFilter === 'PENDING' && (booked || refused)) return false;
+      const cancelled = isCancelledStatus(r.status);
+      if (statusFilter === 'PENDING' && (booked || refused || cancelled)) return false;
       if (statusFilter === 'BOOKED' && !booked) return false;
       if (statusFilter === 'REFUSED' && !refused) return false;
+      if (statusFilter === 'CANCELLED' && !cancelled) return false;
 
       if (selectedDateFilter) {
         if (!r.dateFromISO || !r.dateToISO) return false;
@@ -175,10 +198,12 @@ export default function RequestsView({
       pendingRequests: 0,
       bookedRequests: 0,
       refusedRequests: 0,
+      cancelledRequests: 0,
       totalRooms: 0,
       pendingRooms: 0,
       bookedRooms: 0,
       refusedRooms: 0,
+      cancelledRooms: 0,
       byCategory: {
         'On Duty': { req: 0, rooms: 0 },
         Personal: { req: 0, rooms: 0 },
@@ -191,6 +216,7 @@ export default function RequestsView({
       const roomsCount = Number(r.roomsAsked) || 1;
       const booked = isBookedStatus(r.status);
       const refused = isRefusedStatus(r.status);
+      const cancelled = isCancelledStatus(r.status);
       const bucket = getDashboardCategoryBucket(r.category);
 
       stats.totalRooms += roomsCount;
@@ -200,6 +226,9 @@ export default function RequestsView({
       } else if (refused) {
         stats.refusedRequests += 1;
         stats.refusedRooms += roomsCount;
+      } else if (cancelled) {
+        stats.cancelledRequests += 1;
+        stats.cancelledRooms += roomsCount;
       } else {
         stats.pendingRequests += 1;
         stats.pendingRooms += roomsCount;
@@ -221,7 +250,9 @@ export default function RequestsView({
           ? buildingScopedRequests.filter(r => isBookedStatus(r.status))
           : statusFilter === 'REFUSED'
             ? buildingScopedRequests.filter(r => isRefusedStatus(r.status))
-            : buildingScopedRequests;
+            : statusFilter === 'CANCELLED'
+              ? buildingScopedRequests.filter(r => isCancelledStatus(r.status))
+              : buildingScopedRequests;
     const summary = buildDateWiseSummary(scoped);
     return showPast ? summary : summary.filter(row => row.date >= todayISO);
   }, [buildingScopedRequests, statusFilter, showPast, todayISO]);
@@ -232,7 +263,7 @@ export default function RequestsView({
     setShowConfig(false);
   };
 
-  const handleQuickBookClick = (req) => {
+  const handleQuickBookClick = (req, isChanging = false) => {
     const parsed = parseRemarksDetails(req.remarks);
     const dateFrom = req.dateFromISO || new Date().toISOString().slice(0, 10);
     const dateTo = req.dateToISO || dateFrom;
@@ -252,7 +283,9 @@ export default function RequestsView({
       roomsAsked: req.roomsAsked || 1,
       remarks: req.remarks || '',
       detectedCheckIn: parsed.detectedCheckIn,
-      detectedCheckOut: parsed.detectedCheckOut
+      detectedCheckOut: parsed.detectedCheckOut,
+      isChangingBooking: isChanging,
+      previousAllottedRooms: req.allottedRooms || ''
     });
   };
 
@@ -476,6 +509,9 @@ export default function RequestsView({
             {kpis.refusedRequests > 0 && (
               <span className="req-pill refused">{kpis.refusedRequests} Refused</span>
             )}
+            {kpis.cancelledRequests > 0 && (
+              <span className="req-pill refused">{kpis.cancelledRequests} Cancelled</span>
+            )}
           </div>
         </div>
 
@@ -623,6 +659,7 @@ export default function RequestsView({
               <option value="PENDING">Pending ({kpis.pendingRequests})</option>
               <option value="BOOKED">Booked ({kpis.bookedRequests})</option>
               <option value="REFUSED">Refused ({kpis.refusedRequests})</option>
+              <option value="CANCELLED">Cancelled ({kpis.cancelledRequests})</option>
             </select>
 
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -653,16 +690,20 @@ export default function RequestsView({
             {filteredRequests.map(req => {
               const booked = isBookedStatus(req.status);
               const refused = isRefusedStatus(req.status);
+              const cancelled = isCancelledStatus(req.status);
+              const pending = !booked && !refused && !cancelled;
               const past = isPastRequest(req);
               const parsed = parseRemarksDetails(req.remarks);
+              const menuOpen = openActionMenuId === req.id;
+
               return (
-                <div key={req.id} className={`req-item-card ${booked ? 'is-booked' : refused ? 'is-refused' : ''} ${past ? 'is-past' : ''}`}>
+                <div key={req.id} className={`req-item-card ${booked ? 'is-booked' : (refused || cancelled) ? 'is-refused' : ''} ${past ? 'is-past' : ''}`}>
                   <div className="req-item-main">
                     <div className="req-item-top">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span className={`req-status-badge ${booked ? 'booked' : refused ? 'refused' : 'pending'}`}>
-                          {booked ? <CheckCircle2 size={13} /> : refused ? <XCircle size={13} /> : <Clock size={13} />}
-                          <span>{booked ? 'Booked' : refused ? 'Refused' : 'Pending'}</span>
+                        <span className={`req-status-badge ${booked ? 'booked' : (refused || cancelled) ? 'refused' : 'pending'}`}>
+                          {booked ? <CheckCircle2 size={13} /> : refused ? <XCircle size={13} /> : cancelled ? <Ban size={13} /> : <Clock size={13} />}
+                          <span>{booked ? 'Booked' : refused ? 'Refused' : cancelled ? 'Cancelled' : 'Pending'}</span>
                         </span>
                         <span className={`req-bldg-badge ${req.building === 'ORH' ? 'orh' : req.building === 'OGH' ? 'ogh' : 'other'}`}>
                           {req.building}
@@ -717,59 +758,124 @@ export default function RequestsView({
                       </div>
                     )}
 
-                    {refused && (
+                    {(refused || cancelled) && (
                       <div className="req-refused-info">
-                        <XCircle size={14} />
+                        {cancelled ? <Ban size={14} /> : <XCircle size={14} />}
                         <span>
-                          Refused{req.allottedRooms ? `: ${req.allottedRooms}` : ''}
+                          {cancelled ? 'Cancelled' : 'Refused'}
+                          {req.allottedRooms ? `: ${req.allottedRooms}` : ''}
                           {req.bookedAt ? ` • ${req.bookedAt}` : ''}
                         </span>
                       </div>
                     )}
                   </div>
 
-                  <div className="req-item-actions">
-                    <button
-                      className={`btn btn-sm ${booked || refused ? 'btn-secondary' : 'btn-primary'}`}
-                      onClick={() => handleQuickBookClick(req)}
-                      title="Open Multi-Room Booking pre-filled with this request"
-                    >
-                      <Zap size={14} />
-                      <span>{booked || refused ? 'Book Again' : 'Quick Book'}</span>
-                    </button>
+                  <div className="req-item-actions" ref={menuOpen ? actionMenuRef : undefined}>
+                    {pending && (
+                      <>
+                        <button
+                          className="btn btn-primary btn-sm"
+                          onClick={() => handleQuickBookClick(req, false)}
+                          title="Open Multi-Room Booking pre-filled with this request"
+                        >
+                          <Zap size={14} />
+                          <span>Quick Book</span>
+                        </button>
 
-                    {!booked && !refused && onLinkExistingBooking && (
+                        {onLinkExistingBooking && (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setLinkingRequest(req)}
+                            title="Link to an existing booking in the Room Matrix"
+                          >
+                            <Link2 size={14} />
+                            <span>Link Existing</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {booked && (
                       <button
                         className="btn btn-secondary btn-sm"
-                        onClick={() => setLinkingRequest(req)}
-                        title="Link to an existing booking in the Room Matrix"
+                        onClick={() => handleQuickBookClick(req, true)}
+                        title="Change allotted rooms or dates for this booked request"
                       >
-                        <Link2 size={14} />
-                        <span>Link Existing</span>
+                        <ArrowLeftRight size={14} />
+                        <span>Change Booking</span>
                       </button>
                     )}
 
-                    {!booked && !refused && onRefuseRequest && (
+                    {/* Unified Actions Dropdown */}
+                    <div className="dropdown-anchor">
                       <button
-                        className="btn btn-danger btn-sm"
-                        onClick={() => onRefuseRequest(req)}
-                        title="Refuse this request and update Google Sheet"
-                      >
-                        <XCircle size={14} />
-                        <span>Refuse</span>
-                      </button>
-                    )}
-
-                    {(booked || refused) && onResetRequestStatus && (
-                      <button
+                        type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => onResetRequestStatus(req)}
-                        title="Reset request status back to Pending"
+                        onClick={() => setOpenActionMenuId(menuOpen ? null : req.id)}
                       >
-                        <RotateCcw size={13} />
-                        <span>Mark Pending</span>
+                        <span>Actions</span>
+                        <ChevronDown size={13} />
                       </button>
-                    )}
+
+                      {menuOpen && (
+                        <div className="dropdown-popover right">
+                          {(refused || cancelled) && (
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => { setOpenActionMenuId(null); handleQuickBookClick(req, false); }}
+                            >
+                              <Zap size={14} color="var(--primary)" />
+                              <span>Book Again</span>
+                            </button>
+                          )}
+
+                          {booked && (
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => { setOpenActionMenuId(null); handleQuickBookClick(req, true); }}
+                            >
+                              <ArrowLeftRight size={14} color="var(--primary)" />
+                              <span>Change Booking</span>
+                            </button>
+                          )}
+
+                          {pending && onRefuseRequest && (
+                            <button
+                              type="button"
+                              className="dropdown-item danger"
+                              onClick={() => { setOpenActionMenuId(null); onRefuseRequest(req); }}
+                            >
+                              <XCircle size={14} />
+                              <span>Refuse Request</span>
+                            </button>
+                          )}
+
+                          {(pending || booked) && onCancelRequest && (
+                            <button
+                              type="button"
+                              className="dropdown-item danger"
+                              onClick={() => { setOpenActionMenuId(null); onCancelRequest(req); }}
+                            >
+                              <Ban size={14} />
+                              <span>{booked ? 'Cancel Booking & Request' : 'Cancel Request'}</span>
+                            </button>
+                          )}
+
+                          {!pending && onResetRequestStatus && (
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => { setOpenActionMenuId(null); onResetRequestStatus(req); }}
+                            >
+                              <RotateCcw size={14} />
+                              <span>Mark Pending</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               );

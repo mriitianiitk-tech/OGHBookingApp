@@ -9,6 +9,8 @@ export default function BookingModal({
   isOpen,
   onClose,
   room,
+  rooms = [],
+  buildings = ['OGH', 'ORH'],
   currentBuilding,
   onSaveBooking,
   onDeleteBooking,
@@ -27,6 +29,8 @@ export default function BookingModal({
   });
 
   const [editingId, setEditingId] = useState(null);
+  const [targetBuilding, setTargetBuilding] = useState(currentBuilding);
+  const [targetRoomId, setTargetRoomId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [allowOverlap, setAllowOverlap] = useState(false);
   const [showPastBookings, setShowPastBookings] = useState(false);
@@ -63,6 +67,8 @@ export default function BookingModal({
       checkOut: tmrw
     });
     setEditingId(null);
+    setTargetBuilding(currentBuilding);
+    setTargetRoomId(room ? room.id : '');
     setAllowOverlap(false);
     setErrorMessage('');
   };
@@ -81,18 +87,24 @@ export default function BookingModal({
     }
   }, [formData.checkIn, formData.checkOut]);
 
+  const targetRoom = useMemo(() => {
+    if (!room) return null;
+    if (!editingId) return room;
+    return rooms.find(r => r.building === targetBuilding && r.id === targetRoomId) || room;
+  }, [room, rooms, editingId, targetBuilding, targetRoomId]);
+
   const overlappingBookings = useMemo(() => {
-    if (!room || !formData.checkIn || !formData.checkOut) return [];
+    if (!targetRoom || !formData.checkIn || !formData.checkOut) return [];
     const start = new Date(formData.checkIn).getTime();
     const end = new Date(formData.checkOut).getTime();
     if (isNaN(start) || isNaN(end) || start >= end) return [];
-    return (room.bookings || []).filter(b => {
+    return (targetRoom.bookings || []).filter(b => {
       if (editingId && b.id === editingId) return false;
       const bStart = new Date(b.checkIn).getTime();
       const bEnd = new Date(b.checkOut).getTime();
       return start < bEnd && end > bStart;
     });
-  }, [room, formData.checkIn, formData.checkOut, editingId]);
+  }, [targetRoom, formData.checkIn, formData.checkOut, editingId]);
 
   if (!isOpen || !room) return null;
 
@@ -100,6 +112,8 @@ export default function BookingModal({
 
   const handleEditClick = (booking) => {
     setEditingId(booking.id);
+    setTargetBuilding(currentBuilding);
+    setTargetRoomId(room.id);
     setAllowOverlap(false);
     setFormData({
       id: booking.id,
@@ -135,13 +149,13 @@ export default function BookingModal({
     const bookingPayload = {
       ...formData,
       name: isMaintenance ? 'Maintenance' : formData.name,
-      roomId: room.id,
-      building: currentBuilding,
+      roomId: editingId ? (targetRoomId || room.id) : room.id,
+      building: editingId ? (targetBuilding || currentBuilding) : currentBuilding,
       checkIn: new Date(formData.checkIn).toISOString(),
       checkOut: new Date(formData.checkOut).toISOString()
     };
 
-    onSaveBooking(bookingPayload, editingId);
+    onSaveBooking(bookingPayload, editingId, { roomId: room.id, building: currentBuilding });
     resetForm();
   };
 
@@ -284,8 +298,46 @@ export default function BookingModal({
         {/* Booking Form */}
         <form onSubmit={handleSubmit}>
           <div style={{ fontWeight: 700, fontSize: '0.92rem', marginBottom: 12, color: 'var(--primary)' }}>
-            {editingId ? 'Edit Booking Details' : 'Add New Booking / Reservation'}
+            {editingId ? 'Edit / Move Booking Details' : 'Add New Booking / Reservation'}
           </div>
+
+          {editingId && rooms.length > 0 && (
+            <div className="form-row" style={{ marginBottom: 10 }}>
+              <div className="form-group">
+                <label>Change Location</label>
+                <select
+                  className="form-select"
+                  value={targetBuilding}
+                  onChange={(e) => {
+                    const nextBldg = e.target.value;
+                    setTargetBuilding(nextBldg);
+                    const firstInBldg = rooms.find(r => r.building === nextBldg && !r.hiddenInMatrix);
+                    if (firstInBldg) setTargetRoomId(firstInBldg.id);
+                  }}
+                >
+                  {buildings.map(b => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="form-group" style={{ flex: 2 }}>
+                <label>Change Room</label>
+                <select
+                  className="form-select"
+                  value={targetRoomId}
+                  onChange={(e) => setTargetRoomId(e.target.value)}
+                >
+                  {rooms
+                    .filter(r => r.building === targetBuilding && (!r.hiddenInMatrix || r.id === room.id))
+                    .map(r => (
+                      <option key={r.id} value={r.id}>
+                        Room {r.id} ({r.type}){r.id === room.id && targetBuilding === currentBuilding ? ' — Current' : ''}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+          )}
 
           <div className="form-group">
             <label>Category (श्रेणी)</label>
