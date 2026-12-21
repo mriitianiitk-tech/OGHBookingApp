@@ -31,7 +31,7 @@ export const INITIAL_ROOMS = [
   { id: '27', type: 'Standard', restricted: false, building: 'OGH', floor: 'First', beds: 2 },
   { id: '28', type: '4-Bedded', restricted: false, building: 'OGH', floor: 'First', beds: 4 },
 
-  // ORH - 14 Rooms total
+  // ORH - 33 Rooms total (14 Offline + 19 PRAVAS Online)
   { id: '101', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'First', beds: 2, note: 'Buffer' },
   { id: '107', type: '4-Bedded', restricted: false, building: 'ORH', floor: 'First', beds: 4, note: 'Offline Transit' },
   { id: '108', type: '4-Bedded', restricted: false, building: 'ORH', floor: 'First', beds: 4, note: 'Offline Transit' },
@@ -46,6 +46,27 @@ export const INITIAL_ROOMS = [
   { id: 'T6', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
   { id: 'T7', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
   { id: 'T8', type: '2-Bedded', restricted: false, building: 'ORH', floor: 'Transit', beds: 2, note: 'Offline Transit' },
+
+  // ORH Online (PRAVAS) - 19 Rooms (11 Auto-Allotment + 8 HO Quota; restricted so offline auto-allotment skips them)
+  { id: '102', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 4, note: 'PRAVAS Auto-Allotment' },
+  { id: '103', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 4, note: 'PRAVAS Auto-Allotment' },
+  { id: '104', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS HO Quota' },
+  { id: '105', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 4, note: 'PRAVAS HO Quota' },
+  { id: '106', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS Auto-Allotment • Suboptimal condition' },
+  { id: '111', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS HO Quota' },
+  { id: '112', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS HO Quota' },
+  { id: '113', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS HO Quota' },
+  { id: '114', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'First', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '201A', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 4, note: 'PRAVAS HO Quota • Superior condition' },
+  { id: '201B', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 4, note: 'PRAVAS HO Quota • Superior condition' },
+  { id: '202', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '204', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '205', type: '4-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 4, note: 'PRAVAS Auto-Allotment' },
+  { id: '206', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '207', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '208', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS HO Quota' },
+  { id: '209', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
+  { id: '210', type: '2-Bedded', restricted: true, building: 'ORH', floor: 'Second', beds: 2, note: 'PRAVAS Auto-Allotment' },
 
   // New Delhi Rest Houses - 14 Rooms total (Anand Vihar, Tilak Bridge, NDLS, Abhinandan)
   { id: 'AV-1', type: 'VVIP', restricted: true, building: 'New Delhi', floor: 'Anand Vihar', beds: 2, note: 'Suite 1 • Reserved for GM (PRAVAS)' },
@@ -91,7 +112,9 @@ INITIAL_ROOMS.forEach(r => {
       score = 140; // First Floor Standard Suites
     }
   } else if (r.building === 'ORH') {
-    if (['101', '203'].includes(r.id)) {
+    if (r.restricted) {
+      score = 1000; // PRAVAS Online Rooms (Manual Only, never auto-allotted offline)
+    } else if (['101', '203'].includes(r.id)) {
       score = 120; // ORH Buffer Suites
     } else {
       score = 100; // ORH Transit Suites
@@ -115,7 +138,8 @@ export const STORAGE_KEYS = {
   RANK_PRIORITY_ORDER: 'blw_rank_priority_order_v1',
   REQUESTER_ALIASES: 'blw_requester_aliases_v1',
   LOCATION_ALIASES: 'blw_location_aliases_v1',
-  DISMISSED_REQUESTER_PAIRS: 'blw_dismissed_requester_pairs_v1'
+  DISMISSED_REQUESTER_PAIRS: 'blw_dismissed_requester_pairs_v1',
+  PRAVAS_CACHE: 'blw_pravas_cache_v1'
 };
 
 export const CATEGORIES = [

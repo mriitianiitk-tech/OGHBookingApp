@@ -44,6 +44,83 @@ export function saveCachedRequests(requests) {
   }
 }
 
+export function getCachedPravasBookings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PRAVAS_CACHE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch (e) {
+    console.warn('Failed to read cached PRAVAS bookings:', e);
+  }
+  return [];
+}
+
+export function saveCachedPravasBookings(bookings) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.PRAVAS_CACHE, JSON.stringify(bookings || []));
+  } catch (e) {
+    console.warn('Failed to cache PRAVAS bookings:', e);
+  }
+}
+
+/**
+ * Fetch active BOOKED PRAVAS rows from Google Apps Script (?source=pravas&status=BOOKED)
+ */
+export async function fetchPravasBookings(scriptUrl) {
+  const url = (scriptUrl || getRequestsScriptUrl()).trim();
+  if (!url) {
+    return { success: false, error: 'Google Apps Script Web App URL is not configured.' };
+  }
+
+  try {
+    const separator = url.includes('?') ? '&' : '?';
+    const response = await fetch(`${url}${separator}source=pravas&status=BOOKED&_t=${Date.now()}`, {
+      method: 'GET',
+      redirect: 'follow'
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || 'Apps Script returned an error fetching PRAVAS.');
+    }
+
+    const normalized = (data.bookings || []).map(b => {
+      const dateFromISO = normalizeToISODate(b.dateFrom);
+      const dateToISO = normalizeToISODate(b.dateTo);
+      const inTime = (b.checkInTime || '').match(/^\d{1,2}:\d{2}$/) ? b.checkInTime.padStart(5, '0') : '12:00';
+      const outTime = (b.checkOutTime || '').match(/^\d{1,2}:\d{2}$/) ? b.checkOutTime.padStart(5, '0') : '12:00';
+
+      const checkInDate = dateFromISO ? new Date(`${dateFromISO}T${inTime}:00`) : null;
+      const checkOutDate = dateToISO ? new Date(`${dateToISO}T${outTime}:00`) : null;
+
+      return {
+        ...b,
+        id: `pravas_${b.referenceId}_${b.roomId || ''}`,
+        source: 'PRAVAS',
+        category: mapSheetCategoryToApp(b.bookingType || b.quota || 'On Duty'),
+        name: b.occupantName || b.officerName || 'PRAVAS Guest',
+        place: b.officerDesignation || '',
+        arrivalFrom: b.officerZone || '',
+        reference: b.officerName ? `${b.officerName} (PRAVAS ${b.referenceId})` : `PRAVAS ${b.referenceId}`,
+        mobile: b.mobile || '',
+        checkIn: checkInDate && !isNaN(checkInDate.getTime()) ? checkInDate.toISOString() : '',
+        checkOut: checkOutDate && !isNaN(checkOutDate.getTime()) ? checkOutDate.toISOString() : ''
+      };
+    });
+
+    saveCachedPravasBookings(normalized);
+    return { success: true, bookings: normalized };
+  } catch (err) {
+    return { success: false, error: err.message || 'Failed to fetch PRAVAS bookings.' };
+  }
+}
+
 /**
  * Fetch requests from the Google Apps Script Web App
  */

@@ -226,8 +226,13 @@ export default function BookingModal({
                 return (
                   <div key={b.id} className="booking-item-row">
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ fontWeight: 700, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         {b.name}
+                        {b.source === 'PRAVAS' && (
+                          <span className="pravas-pill" title="Synced live from PRAVAS sheet (read-only)">
+                            PRAVAS
+                          </span>
+                        )}
                         {isActive && (
                           <span className="badge" style={{ background: 'var(--available-bg)', color: 'var(--available-text)' }}>
                             ACTIVE NOW
@@ -255,20 +260,24 @@ export default function BookingModal({
                           <Printer size={13} />
                         </button>
                       )}
-                      <button 
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => handleEditClick(b)}
-                        title="Edit Entry"
-                      >
-                        <Edit2 size={13} />
-                      </button>
-                      <button 
-                        className="btn btn-danger btn-sm"
-                        onClick={() => onDeleteBooking(room.id, b.id)}
-                        title="Delete Entry"
-                      >
-                        <Trash2 size={13} />
-                      </button>
+                      {b.source !== 'PRAVAS' && (
+                        <>
+                          <button 
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => handleEditClick(b)}
+                            title="Edit Entry"
+                          >
+                            <Edit2 size={13} />
+                          </button>
+                          <button 
+                            className="btn btn-danger btn-sm"
+                            onClick={() => onDeleteBooking(room.id, b.id)}
+                            title="Delete Entry"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                 );

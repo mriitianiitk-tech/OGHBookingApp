@@ -32,6 +32,7 @@ export default function RoomGrid({
 }) {
   const [displayPreference, setDisplayPreference] = useState('name');
   const [filterType, setFilterType] = useState('all');
+  const [poolFilter, setPoolFilter] = useState('all'); // 'all' | 'offline' | 'pravas'
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -63,6 +64,7 @@ export default function RoomGrid({
   const activeFilterCount =
     (statusFilter !== 'all' ? 1 : 0) +
     (filterType !== 'all' ? 1 : 0) +
+    (poolFilter !== 'all' ? 1 : 0) +
     (displayPreference !== 'name' ? 1 : 0);
 
   const parsedSnapshot = snapshotTime ? new Date(snapshotTime) : null;
@@ -154,6 +156,13 @@ export default function RoomGrid({
     if (filterType === 'guest' && (room.type || '').toLowerCase() !== 'guest' && !roomTags.includes('guest')) return false;
     if (filterType === '4bedded' && !(room.type || '').includes('4-Bedded') && !roomTags.includes('4-bedded')) return false;
     if (filterType === 'ground' && room.floor !== 'Ground') return false;
+
+    // 1b. Pool Filter (All / Offline / PRAVAS Online)
+    if (poolFilter !== 'all') {
+      const isPravasRoom = String(room.note || '').toUpperCase().includes('PRAVAS');
+      if (poolFilter === 'pravas' && !isPravasRoom) return false;
+      if (poolFilter === 'offline' && isPravasRoom) return false;
+    }
 
     // 2. Status Pill Filter (vacant / occupied / upcoming / blocked)
     if (statusFilter !== 'all') {
@@ -377,6 +386,26 @@ export default function RoomGrid({
                 </div>
 
                 <div className="filter-popover-section">
+                  <div className="filter-popover-label">Room Pool</div>
+                  <div className="filter-chips-wrap">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'offline', label: 'Offline' },
+                      { id: 'pravas', label: 'PRAVAS Online' }
+                    ].map(p => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`filter-mini-chip ${poolFilter === p.id ? 'active' : ''}`}
+                        onClick={() => setPoolFilter(p.id)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="filter-popover-section">
                   <div className="filter-popover-label">Room Type</div>
                   <select
                     className="form-select"
@@ -435,6 +464,7 @@ export default function RoomGrid({
                     onClick={() => {
                       setStatusFilter('all');
                       setFilterType('all');
+                      setPoolFilter('all');
                       setDisplayPreference('name');
                     }}
                   >

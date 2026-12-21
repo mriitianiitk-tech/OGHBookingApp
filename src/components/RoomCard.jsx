@@ -103,6 +103,9 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
   const isVVIP = room.id === '13' || (room.type || '').includes('VVIP') || hasTag('VVIP');
   const isVIP = ((room.type || '').includes('VIP') || hasTag('VIP')) && !isVVIP;
   const isGuestRoom = (room.type || '').toLowerCase() === 'guest' || hasTag('Guest');
+  const isPravasBooking =
+    (status === 'occupied' && activeBooking?.source === 'PRAVAS') ||
+    (status === 'upcoming-24h' && nextBooking?.source === 'PRAVAS');
 
   return (
     <div 
@@ -131,6 +134,11 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
                 Guest
               </span>
             ) : null
+          )}
+          {isPravasBooking && (
+            <span className="pravas-pill" title="Synced live from PRAVAS sheet (read-only)">
+              PRAVAS
+            </span>
           )}
         </div>
 

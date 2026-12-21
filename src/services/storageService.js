@@ -5,12 +5,23 @@ import { STORAGE_KEYS, INITIAL_ROOMS, DEFAULT_ROOM_CONFIGS } from '../constants/
  */
 /**
  * Merge newly added default locations (e.g. New Delhi, Howrah, Nainital, Puri)
- * into an existing saved room list without disturbing existing rooms or bookings.
+ * AND missing default PRAVAS online rooms into an existing saved room list
+ * without disturbing existing rooms or bookings.
  */
 export function mergeMissingDefaultLocations(existingRooms = []) {
   const existingBuildings = new Set(existingRooms.map(r => r.building));
+  const existingKeys = new Set(
+    existingRooms.map(r => `${String(r.building || '').toLowerCase()}__${String(r.id || '').toLowerCase()}`)
+  );
+
   const missingRooms = INITIAL_ROOMS
-    .filter(def => !existingBuildings.has(def.building))
+    .filter(def => {
+      const key = `${def.building.toLowerCase()}__${def.id.toLowerCase()}`;
+      if (existingKeys.has(key)) return false;
+      const isNewBuilding = !existingBuildings.has(def.building);
+      const isPravasOrh = def.building === 'ORH' && String(def.note || '').toUpperCase().includes('PRAVAS');
+      return isNewBuilding || isPravasOrh;
+    })
     .map(def => ({
       ...def,
       tags: Array.isArray(def.tags) ? def.tags : [],
@@ -20,6 +31,16 @@ export function mergeMissingDefaultLocations(existingRooms = []) {
 
   if (missingRooms.length === 0) return existingRooms;
   return [...existingRooms, ...missingRooms];
+}
+
+/**
+ * Strip read-only PRAVAS live overlay bookings before persisting to localStorage / Supabase.
+ */
+export function stripPravasOverlayBookings(rooms = []) {
+  return rooms.map(r => ({
+    ...r,
+    bookings: (r.bookings || []).filter(b => b.source !== 'PRAVAS')
+  }));
 }
 
 export function getInitialLocalRooms() {
@@ -67,7 +88,8 @@ export function syncRoomConfigsFromRooms(rooms, currentConfigs = {}) {
  */
 export function saveLocalRooms(rooms) {
   try {
-    localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(rooms));
+    const clean = stripPravasOverlayBookings(rooms);
+    localStorage.setItem(STORAGE_KEYS.DATA, JSON.stringify(clean));
   } catch (e) {
     console.error('Error saving rooms to local storage', e);
   }

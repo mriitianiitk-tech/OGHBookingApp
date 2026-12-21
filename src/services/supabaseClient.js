@@ -37,7 +37,11 @@ export async function fetchCloudRooms() {
  */
 export async function saveCloudRooms(rooms) {
   try {
-    const roomsJson = JSON.stringify(rooms);
+    const cleanRooms = (rooms || []).map(r => ({
+      ...r,
+      bookings: (r.bookings || []).filter(b => b.source !== 'PRAVAS')
+    }));
+    const roomsJson = JSON.stringify(cleanRooms);
     const { error } = await supabase
       .from('app_data')
       .upsert({ id: 'state', roomsJson });

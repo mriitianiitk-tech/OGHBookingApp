@@ -288,6 +288,46 @@ export default function RoomManagerModal({
     });
   };
 
+  const missingPravasCount = useMemo(() => {
+    const existingKeys = new Set(
+      draftRooms.map(r => `${String(r.building || '').toLowerCase()}__${String(r.id || '').toLowerCase()}`)
+    );
+    return INITIAL_ROOMS.filter(def => {
+      const isPravasOrh = def.building === 'ORH' && String(def.note || '').toUpperCase().includes('PRAVAS');
+      const key = `${def.building.toLowerCase()}__${def.id.toLowerCase()}`;
+      return isPravasOrh && !existingKeys.has(key);
+    }).length;
+  }, [draftRooms]);
+
+  const handleAddMissingPravasRooms = () => {
+    const existingKeys = new Set(
+      draftRooms.map(r => `${String(r.building || '').toLowerCase()}__${String(r.id || '').toLowerCase()}`)
+    );
+    const toAdd = INITIAL_ROOMS
+      .filter(def => {
+        const isPravasOrh = def.building === 'ORH' && String(def.note || '').toUpperCase().includes('PRAVAS');
+        const key = `${def.building.toLowerCase()}__${def.id.toLowerCase()}`;
+        return isPravasOrh && !existingKeys.has(key);
+      })
+      .map(def => ({
+        ...def,
+        tags: [],
+        priorityScore: DEFAULT_ROOM_CONFIGS[`${def.building}_${def.id}`] || '1000',
+        bookings: []
+      }));
+
+    if (toAdd.length === 0) return;
+    setDraftRooms(prev => [...prev, ...toAdd]);
+    setDraftConfigs(prev => {
+      const next = { ...prev };
+      toAdd.forEach(r => {
+        next[`${r.building}_${r.id}`] = r.priorityScore;
+      });
+      return next;
+    });
+    setBuildingFilter('ORH');
+  };
+
   const handleResetDefaults = () => {
     if (!window.confirm('Reset all room types, tags, notes, and priority scores to default? Existing bookings will be preserved for matching rooms.')) {
       return;
@@ -380,7 +420,18 @@ export default function RoomManagerModal({
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {missingPravasCount > 0 && (
+              <button
+                type="button"
+                className="btn btn-accent btn-sm"
+                onClick={handleAddMissingPravasRooms}
+                title="Add missing PRAVAS online BLW ORH rooms without disturbing existing bookings"
+              >
+                <Plus size={14} />
+                <span>Add PRAVAS Rooms ({missingPravasCount})</span>
+              </button>
+            )}
             <button
               type="button"
               className="btn btn-secondary btn-sm"

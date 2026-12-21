@@ -36,7 +36,9 @@ import {
   fetchSheetRequests,
   updateSheetRequestStatus,
   updateSheetRequestFields,
-  normalizeToISODate
+  normalizeToISODate,
+  getCachedPravasBookings,
+  fetchPravasBookings
 } from './services/requestsService';
 
 // Components
@@ -86,6 +88,7 @@ export default function App() {
   // Google Sheet Requests State
   const [scriptUrl, setScriptUrl] = useState(() => getRequestsScriptUrl());
   const [requests, setRequests] = useState(() => getCachedRequests());
+  const [pravasBookings, setPravasBookings] = useState(() => getCachedPravasBookings());
   const [isRequestsLoading, setIsRequestsLoading] = useState(false);
   const [requestsError, setRequestsError] = useState('');
   const [requestsLastSynced, setRequestsLastSynced] = useState('');
@@ -202,19 +205,25 @@ export default function App() {
     };
   }, [applyCloudRooms]);
 
-  // Load Google Sheet Requests
+  // Load Google Sheet Requests & live read-only PRAVAS bookings
   const loadRequestsFromSheet = useCallback(async (overrideUrl) => {
     const targetUrl = (overrideUrl !== undefined ? overrideUrl : scriptUrl).trim();
     if (!targetUrl) return;
 
     setIsRequestsLoading(true);
     setRequestsError('');
-    const res = await fetchSheetRequests(targetUrl);
-    if (res.success) {
-      setRequests(res.requests);
+    const [reqRes, pravasRes] = await Promise.all([
+      fetchSheetRequests(targetUrl),
+      fetchPravasBookings(targetUrl)
+    ]);
+    if (reqRes.success) {
+      setRequests(reqRes.requests);
       setRequestsLastSynced(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
     } else {
-      setRequestsError(res.error || 'Could not fetch requests from Google Sheet.');
+      setRequestsError(reqRes.error || 'Could not fetch requests from Google Sheet.');
+    }
+    if (pravasRes.success) {
+      setPravasBookings(pravasRes.bookings);
     }
     setIsRequestsLoading(false);
   }, [scriptUrl]);
@@ -718,7 +727,25 @@ export default function App() {
     return <LoginScreen onLoginSuccess={() => setIsLoggedIn(true)} />;
   }
 
-  const selectedRoom = rooms.find(
+  // Live read-only overlay of PRAVAS bookings onto matching rooms across all buildings.
+  // Never persisted into `rooms` or Supabase `state`.
+  const displayRooms = rooms.map(r => {
+    const matchedPravas = pravasBookings.filter(pb => {
+      if (!pb.checkIn || !pb.checkOut || !pb.roomId) return false;
+      const pbBuilding = resolveLocationAlias(pb.building || 'ORH', locationAliases);
+      return (
+        pbBuilding.toLowerCase() === String(r.building || '').toLowerCase() &&
+        String(pb.roomId).trim().toLowerCase() === String(r.id || '').trim().toLowerCase()
+      );
+    });
+    if (matchedPravas.length === 0) return r;
+    return {
+      ...r,
+      bookings: [...(r.bookings || []).filter(b => b.source !== 'PRAVAS'), ...matchedPravas]
+    };
+  });
+
+  const selectedRoom = displayRooms.find(
     r => r.id === bookingModalState.roomId && r.building === currentBuilding
   );
 
@@ -780,7 +807,7 @@ export default function App() {
       {activeTab === 'rooms' ? (
         /* Main Interactive Room Matrix with Integrated Clean Status Bar */
         <RoomGrid 
-          rooms={rooms}
+          rooms={displayRooms}
           buildings={allBuildings}
           currentBuilding={currentBuilding}
           cardSettings={cardSettings}
@@ -830,7 +857,7 @@ export default function App() {
         isOpen={bookingModalState.isOpen}
         onClose={() => setBookingModalState({ isOpen: false, roomId: null, preIn: null, preOut: null })}
         room={selectedRoom}
-        rooms={rooms}
+        rooms={displayRooms}
         buildings={allBuildings}
         currentBuilding={currentBuilding}
         onSaveBooking={handleSaveBooking}
@@ -845,7 +872,7 @@ export default function App() {
           setIsMultiBookOpen(false);
           setQuickBookRequest(null);
         }}
-        rooms={rooms}
+        rooms={displayRooms}
         buildings={allBuildings}
         currentBuilding={currentBuilding}
         onSaveMultiBookings={handleSaveMultiBookings}
@@ -856,7 +883,7 @@ export default function App() {
       <SearchModal 
         isOpen={isSearchOpen}
         onClose={() => setIsSearchOpen(false)}
-        rooms={rooms}
+        rooms={displayRooms}
         currentBuilding={currentBuilding}
         onSelectRoomToBook={handleOpenBookingModal}
       />
@@ -865,7 +892,7 @@ export default function App() {
       <TimelineView 
         isOpen={isTimelineOpen}
         onClose={() => setIsTimelineOpen(false)}
-        rooms={rooms}
+        rooms={displayRooms}
         requests={resolvedRequests}
         currentBuilding={currentBuilding}
       />
@@ -885,7 +912,7 @@ export default function App() {
       <ReportsModal 
         isOpen={isReportsOpen}
         onClose={() => setIsReportsOpen(false)}
-        rooms={rooms}
+        rooms={displayRooms}
         currentBuilding={currentBuilding}
       />
 

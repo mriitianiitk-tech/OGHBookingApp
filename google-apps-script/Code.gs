@@ -11,6 +11,7 @@
  */
 
 const SHEET_NAME = 'Sheet1';
+const PRAVAS_SHEET_NAME = 'PRAVAS';
 
 function getOrCreateTrackingColumns_(sheet) {
   const lastCol = Math.max(sheet.getLastColumn(), 1);
@@ -52,6 +53,19 @@ function formatCellDate_(val, tz) {
 function doGet(e) {
   try {
     const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const source = (e && e.parameter && e.parameter.source)
+      ? String(e.parameter.source).trim().toLowerCase()
+      : '';
+    if (source === 'pravas') {
+      const statusFilter = (e && e.parameter && e.parameter.status)
+        ? String(e.parameter.status).trim().toUpperCase()
+        : '';
+      const bookings = getPravasBookings_(ss, statusFilter);
+      return ContentService
+        .createTextOutput(JSON.stringify({ success: true, source: 'pravas', bookings: bookings }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
     const tz = ss.getSpreadsheetTimeZone();
     const data = sheet.getDataRange().getValues();
@@ -272,4 +286,99 @@ function doPost(e) {
       .createTextOutput(JSON.stringify({ success: false, error: err.message }))
       .setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+function formatCellTime_(val, tz) {
+  if (!val) return '';
+  if (val instanceof Date && !isNaN(val.getTime())) {
+    return Utilities.formatDate(val, tz, 'HH:mm');
+  }
+  return String(val).trim();
+}
+
+function getPravasBookings_(ss, statusFilter) {
+  const sheet = ss.getSheetByName(PRAVAS_SHEET_NAME);
+  if (!sheet) return [];
+  const tz = ss.getSpreadsheetTimeZone();
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return [];
+
+  const headers = data[0].map(h => String(h).trim().toLowerCase());
+  const col = (name) => headers.indexOf(name.toLowerCase());
+  const idx = {
+    referenceId: col('reference id'),
+    bookingStatus: col('booking status'),
+    roomStatus: col('room status'),
+    quota: col('quota'),
+    bookingType: col('booking type'),
+    building: col('app building'),
+    location: col('app location'),
+    roomId: col('app room id'),
+    pravasOrhName: col('pravas orh name'),
+    pravasRoomNumber: col('pravas room number'),
+    dateFrom: col('date from'),
+    checkInTime: col('check-in time'),
+    dateTo: col('date to'),
+    checkOutTime: col('check-out time'),
+    bookedPeriod: col('booked period'),
+    durationDays: col('duration (days)'),
+    numberOfRooms: col('number of rooms'),
+    officerName: col('name of officer'),
+    officerDesignation: col('designation of officer'),
+    officerZone: col('zone of officer'),
+    serviceStatus: col('service status'),
+    occupantName: col('name of occupant'),
+    mobile: col('mobile number'),
+    bookingDateTime: col('booking date & time'),
+    bookingInstruction: col('booking instruction'),
+    amount: col('amount (tentative)'),
+    paidAmount: col('paid amount (tentative)'),
+    refundAmount: col('refund amount')
+  };
+
+  const getStr = (row, i) => (i !== -1 && row[i] !== null && row[i] !== undefined) ? String(row[i]).trim() : '';
+  const getNum = (row, i) => (i !== -1 && row[i] !== '') ? (Number(row[i]) || 0) : 0;
+
+  const bookings = [];
+  for (let r = 1; r < data.length; r++) {
+    const row = data[r];
+    const referenceId = getStr(row, idx.referenceId);
+    if (!referenceId) continue;
+
+    const bookingStatus = getStr(row, idx.bookingStatus).toUpperCase();
+    if (statusFilter && bookingStatus !== statusFilter) continue;
+
+    bookings.push({
+      rowIndex: r + 1,
+      referenceId: referenceId,
+      bookingStatus: bookingStatus,
+      roomStatus: getStr(row, idx.roomStatus).toUpperCase(),
+      quota: getStr(row, idx.quota),
+      bookingType: getStr(row, idx.bookingType),
+      building: getStr(row, idx.building),
+      location: getStr(row, idx.location),
+      roomId: getStr(row, idx.roomId),
+      pravasOrhName: getStr(row, idx.pravasOrhName),
+      pravasRoomNumber: getStr(row, idx.pravasRoomNumber),
+      dateFrom: idx.dateFrom !== -1 ? formatCellDate_(row[idx.dateFrom], tz) : '',
+      checkInTime: idx.checkInTime !== -1 ? formatCellTime_(row[idx.checkInTime], tz) : '',
+      dateTo: idx.dateTo !== -1 ? formatCellDate_(row[idx.dateTo], tz) : '',
+      checkOutTime: idx.checkOutTime !== -1 ? formatCellTime_(row[idx.checkOutTime], tz) : '',
+      bookedPeriod: getStr(row, idx.bookedPeriod),
+      durationDays: getNum(row, idx.durationDays),
+      numberOfRooms: getNum(row, idx.numberOfRooms) || 1,
+      officerName: getStr(row, idx.officerName),
+      officerDesignation: getStr(row, idx.officerDesignation),
+      officerZone: getStr(row, idx.officerZone),
+      serviceStatus: getStr(row, idx.serviceStatus),
+      occupantName: getStr(row, idx.occupantName),
+      mobile: getStr(row, idx.mobile),
+      bookingDateTime: getStr(row, idx.bookingDateTime),
+      bookingInstruction: getStr(row, idx.bookingInstruction),
+      amount: getNum(row, idx.amount),
+      paidAmount: getNum(row, idx.paidAmount),
+      refundAmount: getNum(row, idx.refundAmount)
+    });
+  }
+  return bookings;
 }
