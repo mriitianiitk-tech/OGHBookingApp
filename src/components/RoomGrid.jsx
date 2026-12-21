@@ -114,6 +114,7 @@ export default function RoomGrid({
   let occupiedCount = 0;
   let upcoming24hCount = 0;
   let blockedCount = 0;
+  let reservedCount = 0;
 
   buildingRooms.forEach(room => {
     const activeBooking = (room.bookings || []).find(b => {
@@ -125,6 +126,8 @@ export default function RoomGrid({
     if (activeBooking) {
       if (activeBooking.category === 'Maintenance') {
         blockedCount++;
+      } else if (activeBooking.category === 'Reserved') {
+        reservedCount++;
       } else {
         occupiedCount++;
       }
@@ -161,7 +164,9 @@ export default function RoomGrid({
       });
 
       if (statusFilter === 'occupied') {
-        if (!activeBooking || activeBooking.category === 'Maintenance') return false;
+        if (!activeBooking || activeBooking.category === 'Maintenance' || activeBooking.category === 'Reserved') return false;
+      } else if (statusFilter === 'reserved') {
+        if (!activeBooking || activeBooking.category !== 'Reserved') return false;
       } else if (statusFilter === 'blocked') {
         if (!activeBooking || activeBooking.category !== 'Maintenance') return false;
       } else if (statusFilter === 'upcoming') {
@@ -350,6 +355,15 @@ export default function RoomGrid({
                     >
                       In 24h ({upcoming24hCount})
                     </button>
+                    {reservedCount > 0 && (
+                      <button
+                        type="button"
+                        className={`filter-mini-chip reserved ${statusFilter === 'reserved' ? 'active' : ''}`}
+                        onClick={() => setStatusFilter(statusFilter === 'reserved' ? 'all' : 'reserved')}
+                      >
+                        Reserved ({reservedCount})
+                      </button>
+                    )}
                     {blockedCount > 0 && (
                       <button
                         type="button"

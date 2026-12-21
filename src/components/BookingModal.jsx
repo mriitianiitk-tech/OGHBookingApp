@@ -109,6 +109,8 @@ export default function BookingModal({
   if (!isOpen || !room) return null;
 
   const isMaintenance = formData.category === 'Maintenance';
+  const isReserved = formData.category === 'Reserved';
+  const isBlockOrReserve = isMaintenance || isReserved;
 
   const handleEditClick = (booking) => {
     setEditingId(booking.id);
@@ -148,7 +150,11 @@ export default function BookingModal({
 
     const bookingPayload = {
       ...formData,
-      name: isMaintenance ? 'Maintenance' : formData.name,
+      name: isMaintenance
+        ? (formData.name?.trim() || 'Maintenance')
+        : isReserved
+          ? (formData.name?.trim() || 'Reserved (Contingency)')
+          : formData.name,
       roomId: editingId ? (targetRoomId || room.id) : room.id,
       building: editingId ? (targetBuilding || currentBuilding) : currentBuilding,
       checkIn: new Date(formData.checkIn).toISOString(),
@@ -352,7 +358,7 @@ export default function BookingModal({
             </select>
           </div>
 
-          {!isMaintenance && (
+          {!isBlockOrReserve ? (
             <>
               <div className="form-group">
                 <label>Guest Name & Title (अतिथि का नाम)</label>
@@ -412,6 +418,17 @@ export default function BookingModal({
                 </div>
               </div>
             </>
+          ) : (
+            <div className="form-group">
+              <label>{isReserved ? 'Contingency / Reserve Note (Optional)' : 'Maintenance Reason (Optional)'}</label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder={isReserved ? 'e.g., GM Visit Contingency' : 'e.g., Plumbing / AC Repair'}
+                value={formData.name}
+                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              />
+            </div>
           )}
 
           <div className="form-row">

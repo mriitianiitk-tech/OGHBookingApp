@@ -192,6 +192,8 @@ export default function TimelineView({
         return 'var(--cat-private)';
       case 'Private PSU':
         return '#0d9488';
+      case 'Reserved':
+        return '#6366f1';
       case 'Guest':
         return 'var(--cat-guest)';
       case 'Maintenance':
@@ -341,6 +343,7 @@ export default function TimelineView({
               <div className="legend-item"><span style={{ background: 'var(--cat-private)' }} /> Private</div>
               <div className="legend-item"><span style={{ background: '#0d9488' }} /> Private PSU</div>
               <div className="legend-item"><span style={{ background: 'var(--cat-guest)' }} /> Guest</div>
+              <div className="legend-item"><span style={{ background: '#6366f1' }} /> Reserved</div>
               <div className="legend-item"><span style={{ background: 'var(--cat-maint)' }} /> Maint</div>
             </div>
           ) : (

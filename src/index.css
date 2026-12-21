@@ -2711,3 +2711,45 @@ body {
   border: 1px solid rgba(16, 185, 129, 0.4);
   color: #059669;
 }
+
+
+/* --- RESERVED (CONTINGENCY) ROOM CARD & FILTER STYLES --- */
+.room-card-compact.reserved {
+  background: rgba(99, 102, 241, 0.1);
+  border-color: rgba(99, 102, 241, 0.35);
+}
+
+.room-card-compact.reserved:hover {
+  border-color: #6366f1;
+  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.18);
+}
+
+.room-card-compact.reserved .room-num,
+.room-card-compact.reserved .secondary-subtitle,
+.room-card-compact.reserved .footer-checkout {
+  color: #4f46e5;
+}
+
+[data-theme='dark'] .room-card-compact.reserved .room-num,
+[data-theme='dark'] .room-card-compact.reserved .secondary-subtitle,
+[data-theme='dark'] .room-card-compact.reserved .footer-checkout {
+  color: #a5b4fc;
+}
+
+.room-card-compact.reserved .status-label.reserved {
+  background: rgba(99, 102, 241, 0.18);
+  color: #4f46e5;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 800;
+}
+
+[data-theme='dark'] .room-card-compact.reserved .status-label.reserved {
+  color: #c7d2fe;
+}
+
+.filter-mini-chip.reserved.active {
+  background: #6366f1;
+  border-color: #6366f1;
+}

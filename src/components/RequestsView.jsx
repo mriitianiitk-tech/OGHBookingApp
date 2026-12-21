@@ -20,9 +20,11 @@ import {
   XCircle,
   ChevronDown,
   Ban,
-  ArrowLeftRight
+  ArrowLeftRight,
+  Pencil
 } from 'lucide-react';
 import LinkBookingModal from './LinkBookingModal';
+import EditRequestModal from './EditRequestModal';
 import RequesterSummary from './RequesterSummary';
 import { DEFAULT_RANK_PRIORITY } from '../services/storageService';
 import {
@@ -49,7 +51,8 @@ export default function RequestsView({
   onLinkExistingBooking,
   onRefuseRequest,
   onCancelRequest,
-  onResetRequestStatus
+  onResetRequestStatus,
+  onUpdateRequest
 }) {
   const [subView, setSubView] = useState('requests'); // 'requests' | 'requesters'
   const [buildingFilter, setBuildingFilter] = useState('ALL');
@@ -61,6 +64,7 @@ export default function RequestsView({
   const [showConfig, setShowConfig] = useState(!scriptUrl);
   const [urlInput, setUrlInput] = useState(scriptUrl);
   const [linkingRequest, setLinkingRequest] = useState(null);
+  const [editingRequest, setEditingRequest] = useState(null);
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const actionMenuRef = useRef(null);
 
@@ -492,6 +496,7 @@ export default function RequestsView({
           requests={buildingFilter === 'ALL' ? requests : requests.filter(r => r.building === buildingFilter)}
           aliases={requesterAliases}
           onUpdateAliases={onUpdateRequesterAliases}
+          onEditRequest={onUpdateRequest ? (req) => setEditingRequest(req) : undefined}
         />
       ) : (
         <>
@@ -849,6 +854,17 @@ export default function RequestsView({
 
                       {menuOpen && (
                         <div className="dropdown-popover right">
+                          {onUpdateRequest && (
+                            <button
+                              type="button"
+                              className="dropdown-item"
+                              onClick={() => { setOpenActionMenuId(null); setEditingRequest(req); }}
+                            >
+                              <Pencil size={14} color="var(--primary)" />
+                              <span>Edit Request</span>
+                            </button>
+                          )}
+
                           {(refused || cancelled) && (
                             <button
                               type="button"
@@ -924,6 +940,16 @@ export default function RequestsView({
       />
         </>
       )}
+
+      {/* Edit Request Modal (shared by Requests tab and Requester Summary) */}
+      <EditRequestModal
+        isOpen={Boolean(editingRequest)}
+        onClose={() => setEditingRequest(null)}
+        request={editingRequest}
+        rooms={rooms}
+        availableBuildings={availableBuildings}
+        onSave={onUpdateRequest}
+      />
     </div>
   );
 }

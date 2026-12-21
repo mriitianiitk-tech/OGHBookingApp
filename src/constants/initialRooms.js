@@ -114,7 +114,8 @@ export const STORAGE_KEYS = {
   CARD_DISPLAY_SETTINGS: 'blw_card_display_settings_v1',
   RANK_PRIORITY_ORDER: 'blw_rank_priority_order_v1',
   REQUESTER_ALIASES: 'blw_requester_aliases_v1',
-  LOCATION_ALIASES: 'blw_location_aliases_v1'
+  LOCATION_ALIASES: 'blw_location_aliases_v1',
+  DISMISSED_REQUESTER_PAIRS: 'blw_dismissed_requester_pairs_v1'
 };
 
 export const CATEGORIES = [
@@ -122,5 +123,6 @@ export const CATEGORIES = [
   { value: 'Private', label: 'Private (प्राइवेट)', color: 'var(--cat-private)' },
   { value: 'Private PSU', label: 'Private PSU (प्राइवेट पीएसयू)', color: '#0d9488' },
   { value: 'Guest', label: 'Guest (अतिथि)', color: 'var(--cat-guest)' },
+  { value: 'Reserved', label: 'Reserved (Contingency / आरक्षित)', color: '#6366f1' },
   { value: 'Maintenance', label: 'Blocked for Maintenance', color: 'var(--blocked)' }
 ];

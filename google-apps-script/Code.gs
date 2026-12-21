@@ -214,6 +214,58 @@ function doPost(e) {
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    if (payload.action === 'updateRequest') {
+      const updates = payload.updates || {};
+      const lastCol = Math.max(sheet.getLastColumn(), 1);
+      const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+      const findCol1Based = (candidates) => {
+        for (let i = 0; i < candidates.length; i++) {
+          const idx = headers.indexOf(candidates[i].toLowerCase());
+          if (idx !== -1) return idx + 1;
+        }
+        return -1;
+      };
+
+      const trackingCols = getOrCreateTrackingColumns_(sheet);
+      const editableMap = {
+        dateFrom: findCol1Based(['date from']),
+        dateTo: findCol1Based(['date to']),
+        building: findCol1Based(['ogh / orh', 'ogh/orh', 'building']),
+        guestName: findCol1Based(['name of guest', 'guest name', 'name']),
+        roomsAsked: findCol1Based(['no. of rooms asked', 'rooms asked', 'rooms']),
+        category: findCol1Based(['on duty / personal / guest', 'category']),
+        referringOfficer: findCol1Based(['referring officer']),
+        rank: findCol1Based(['rank of referring officer', 'rank']),
+        remarks: findCol1Based(['remarks']),
+        status: trackingCols.statusCol,
+        allottedRooms: trackingCols.roomsCol
+      };
+
+      const updatedFields = {};
+      Object.keys(editableMap).forEach(field => {
+        const colIdx = editableMap[field];
+        if (colIdx === -1) return;
+        if (!Object.prototype.hasOwnProperty.call(updates, field)) return;
+
+        let val = updates[field];
+        if (field === 'roomsAsked') {
+          val = Math.max(1, Number(val) || 1);
+        } else {
+          val = String(val === null || val === undefined ? '' : val).trim();
+        }
+        sheet.getRange(rowIndex, colIdx).setValue(val);
+        updatedFields[field] = val;
+      });
+
+      return ContentService
+        .createTextOutput(JSON.stringify({
+          success: true,
+          rowIndex: rowIndex,
+          updates: updatedFields
+        }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
     throw new Error('Unsupported action: ' + payload.action);
   } catch (err) {
     return ContentService

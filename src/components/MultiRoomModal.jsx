@@ -24,6 +24,7 @@ export default function MultiRoomModal({
   });
 
   const [selectedRoomIds, setSelectedRoomIds] = useState([]);
+  const [reservedRoomIds, setReservedRoomIds] = useState([]);
   const [customRoomNumbers, setCustomRoomNumbers] = useState('');
   const [allowOverlap, setAllowOverlap] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -42,6 +43,33 @@ export default function MultiRoomModal({
           checkIn: initialRequestData.checkIn || '',
           checkOut: initialRequestData.checkOut || ''
         });
+
+        // Pre-select existing allotted rooms when changing a booking
+        if (initialRequestData.isChangingBooking && initialRequestData.previousAllottedRooms) {
+          const bldg = initialRequestData.building || currentBuilding;
+          const tokens = String(initialRequestData.previousAllottedRooms)
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+          const offlineIds = new Set(
+            rooms.filter(r => r.building === bldg && !r.hiddenInMatrix).map(r => r.id)
+          );
+          const preSelected = [];
+          const customList = [];
+          tokens.forEach(tok => {
+            const stripped = tok.startsWith(`${bldg}-`) ? tok.slice(bldg.length + 1) : tok;
+            if (offlineIds.has(stripped)) {
+              preSelected.push(stripped);
+            } else {
+              customList.push(tok);
+            }
+          });
+          setSelectedRoomIds(preSelected);
+          setCustomRoomNumbers(customList.join(', '));
+        } else {
+          setSelectedRoomIds([]);
+          setCustomRoomNumbers('');
+        }
       } else {
         setTargetBuilding(currentBuilding);
         const now = new Date();
@@ -58,17 +86,20 @@ export default function MultiRoomModal({
           checkIn: localNow,
           checkOut: tmrw
         });
+        setSelectedRoomIds([]);
+        setReservedRoomIds([]);
+        setCustomRoomNumbers('');
       }
-      setSelectedRoomIds([]);
-      setCustomRoomNumbers('');
       setAllowOverlap(false);
       setErrorMessage('');
     }
-  }, [isOpen, initialRequestData, currentBuilding]);
+  }, [isOpen, initialRequestData, currentBuilding, rooms]);
 
   if (!isOpen) return null;
 
   const isMaintenance = formData.category === 'Maintenance';
+  const isReserved = formData.category === 'Reserved';
+  const isBlockOrReserve = isMaintenance || isReserved;
 
   // Compute all rooms for targetBuilding along with any overlapping bookings for the chosen interval
   const getRoomsWithConflicts = () => {
@@ -81,6 +112,10 @@ export default function MultiRoomModal({
       .map(r => {
         const conflicts = validInterval
           ? (r.bookings || []).filter(b => {
+              // Ignore the request's own existing booking when changing booking
+              if (initialRequestData?.isChangingBooking && initialRequestData?.requestId && b.requestId === initialRequestData.requestId) {
+                return false;
+              }
               const bStart = new Date(b.checkIn).getTime();
               const bEnd = new Date(b.checkOut).getTime();
               return start < bEnd && end > bStart;
@@ -101,6 +136,14 @@ export default function MultiRoomModal({
     setSelectedRoomIds(prev => 
       prev.includes(roomId) ? prev.filter(id => id !== roomId) : [...prev, roomId]
     );
+    setReservedRoomIds(prev => prev.filter(id => id !== roomId));
+  };
+
+  const toggleReservedRoomSelection = (roomId) => {
+    setReservedRoomIds(prev =>
+      prev.includes(roomId) ? prev.filter(id => id !== roomId) : [...prev, roomId]
+    );
+    setSelectedRoomIds(prev => prev.filter(id => id !== roomId));
   };
 
   const handleSelectAll = () => {
@@ -115,7 +158,7 @@ export default function MultiRoomModal({
     .split(',')
     .map(s => s.trim())
     .filter(Boolean);
-  const totalSelectedCount = selectedRoomIds.length + customRoomsList.length;
+  const totalSelectedCount = selectedRoomIds.length + customRoomsList.length + reservedRoomIds.length;
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -126,7 +169,7 @@ export default function MultiRoomModal({
       return;
     }
 
-    if (totalSelectedCount === 0) {
+    if (totalSelectedCount === 0 && !initialRequestData?.isChangingBooking) {
       setErrorMessage('Please select at least one room or enter a custom/online room number.');
       return;
     }
@@ -138,18 +181,44 @@ export default function MultiRoomModal({
 
     const bookingsToCreate = selectedRoomIds.map(roomId => ({
       ...formData,
-      name: isMaintenance ? 'Maintenance' : formData.name,
+      name: isMaintenance
+        ? (formData.name?.trim() || 'Maintenance')
+        : isReserved
+          ? 'Reserved (Contingency)'
+          : formData.name,
+      reference: isBlockOrReserve ? '' : formData.reference,
+      mobile: isBlockOrReserve ? '' : formData.mobile,
+      place: isBlockOrReserve ? '' : formData.place,
+      arrivalFrom: isBlockOrReserve ? '' : formData.arrivalFrom,
       roomId,
       building: targetBuilding,
       checkIn: new Date(formData.checkIn).toISOString(),
       checkOut: new Date(formData.checkOut).toISOString()
     }));
 
+    const reservedBookingsToCreate = reservedRoomIds.map(roomId => ({
+      category: 'Reserved',
+      name: 'Reserved (Contingency)',
+      reference: '',
+      mobile: '',
+      place: '',
+      arrivalFrom: '',
+      roomId,
+      building: targetBuilding,
+      checkIn: new Date(formData.checkIn).toISOString(),
+      checkOut: new Date(formData.checkOut).toISOString()
+    }));
+
+    const allBookingsToCreate = [...bookingsToCreate, ...reservedBookingsToCreate];
     const requestPayload = initialRequestData
-      ? { ...initialRequestData, targetBuilding, customRooms: customRoomsList }
+      ? {
+          ...initialRequestData,
+          targetBuilding,
+          customRooms: customRoomsList
+        }
       : null;
 
-    onSaveMultiBookings(bookingsToCreate, requestPayload);
+    onSaveMultiBookings(allBookingsToCreate, requestPayload);
     onClose();
   };
 
@@ -219,7 +288,14 @@ export default function MultiRoomModal({
                 <select 
                   className="form-select"
                   value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                  onChange={(e) => {
+                    const nextCat = e.target.value;
+                    setFormData(prev => ({
+                      ...prev,
+                      category: nextCat,
+                      name: nextCat === 'Reserved' ? '' : prev.name
+                    }));
+                  }}
                 >
                   {CATEGORIES.map(c => (
                     <option key={c.value} value={c.value}>{c.label}</option>
@@ -227,7 +303,7 @@ export default function MultiRoomModal({
                 </select>
               </div>
 
-              {!isMaintenance && (
+              {!isBlockOrReserve ? (
                 <div className="form-group" style={{ flex: 2 }}>
                   <label>Group / Leader Name</label>
                   <input 
@@ -239,10 +315,21 @@ export default function MultiRoomModal({
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   />
                 </div>
+              ) : (
+                <div className="form-group" style={{ flex: 2 }}>
+                  <label>{isReserved ? 'Contingency / Reserve Note (Optional)' : 'Maintenance Reason (Optional)'}</label>
+                  <input 
+                    type="text" 
+                    className="form-input" 
+                    placeholder={isReserved ? 'e.g., GM Visit Contingency' : 'e.g., Renovation'}
+                    value={formData.name}
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  />
+                </div>
               )}
             </div>
 
-            {!isMaintenance && (
+            {!isBlockOrReserve && (
               <div className="form-row">
                 <div className="form-group">
                   <label>Designation</label>
@@ -408,6 +495,56 @@ export default function MultiRoomModal({
             )}
           </div>
 
+          {/* Section 4: Optional Contingency Reserved Rooms for Request */}
+          {initialRequestData && availableRooms.length > 0 && (
+            <div style={{ background: 'rgba(99, 102, 241, 0.08)', border: '1px solid rgba(99, 102, 241, 0.3)', padding: 14, borderRadius: 'var(--radius-sm)', marginBottom: 16 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <h4 style={{ fontSize: '0.86rem', fontWeight: 700, color: '#4f46e5', margin: 0 }}>
+                  4. Reserve Contingency Room(s) ({reservedRoomIds.length} Selected)
+                </h4>
+                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                  Copies request dates/time; guest name hidden on card &amp; report
+                </span>
+              </div>
+              <div style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+                gap: 8,
+                maxHeight: 150,
+                overflowY: 'auto',
+                padding: 2
+              }}>
+                {availableRooms
+                  .filter(r => !selectedRoomIds.includes(r.id))
+                  .map(r => {
+                    const isRes = reservedRoomIds.includes(r.id);
+                    return (
+                      <div
+                        key={`res_${r.id}`}
+                        onClick={() => toggleReservedRoomSelection(r.id)}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '6px 10px',
+                          background: isRes ? 'rgba(99, 102, 241, 0.16)' : 'var(--bg-surface)',
+                          border: `1px solid ${isRes ? '#6366f1' : 'var(--card-border)'}`,
+                          borderRadius: 'var(--radius-sm)',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {isRes ? <CheckSquare size={15} color="#6366f1" /> : <Square size={15} color="var(--text-muted)" />}
+                        <div>
+                          <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>Room {r.id}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>{r.type}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
+
           {selectedConflicts.length > 0 && (
             <div style={{
               background: 'rgba(239, 68, 68, 0.1)',
@@ -447,8 +584,10 @@ export default function MultiRoomModal({
             <button type="button" className="btn btn-secondary" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-primary" disabled={totalSelectedCount === 0}>
-              Confirm All {totalSelectedCount} Room(s)
+            <button type="submit" className="btn btn-primary" disabled={totalSelectedCount === 0 && !initialRequestData?.isChangingBooking}>
+              {totalSelectedCount === 0 && initialRequestData?.isChangingBooking
+                ? 'Remove All Rooms & Mark Pending'
+                : `Confirm All ${totalSelectedCount} Room(s)`}
             </button>
           </div>
         </form>

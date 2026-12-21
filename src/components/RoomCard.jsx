@@ -41,7 +41,9 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
   // - Maintenance / Blocked: muted neutral slate
   let status = 'vacant';
   if (activeBooking) {
-    status = activeBooking.category === 'Maintenance' ? 'blocked' : 'occupied';
+    if (activeBooking.category === 'Maintenance') status = 'blocked';
+    else if (activeBooking.category === 'Reserved') status = 'reserved';
+    else status = 'occupied';
   } else if (nextBooking) {
     status = 'upcoming-24h';
   }
@@ -76,6 +78,9 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
   } else if (status === 'blocked') {
     primaryText = 'Under Maintenance';
     secondaryText = activeBooking?.name || activeBooking?.purpose || 'Out of order';
+  } else if (status === 'reserved') {
+    primaryText = activeBooking?.name || 'Reserved (Contingency)';
+    secondaryText = 'Contingency Reserve';
   } else {
     // Vacant
     const floorLabel = ['Ground', 'First', 'Second', 'Third'].includes(room.floor)
@@ -151,6 +156,11 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
               <Wrench size={10} /> Maint
             </span>
           )}
+          {status === 'reserved' && (
+            <span className="status-label reserved">
+              Reserved
+            </span>
+          )}
         </div>
       </div>
 
@@ -189,6 +199,11 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
           )}
           {status === 'blocked' && (
             <span className="footer-checkout">Service hold</span>
+          )}
+          {status === 'reserved' && activeBooking?.checkOut && (
+            <span className="footer-checkout">
+              Until: {formatShortTime(activeBooking.checkOut)}
+            </span>
           )}
         </div>
       )}

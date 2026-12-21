@@ -38,7 +38,9 @@ export default function ReportsModal({
     const catMap = {
       'On Duty': 'Official (सरकारी)',
       'Private': 'Private (प्राइवेट)',
+      'Private PSU': 'Private PSU',
       'Guest': 'Guest (अतिथि)',
+      'Reserved': 'Reserved (आरक्षित)',
       'Maintenance': 'Maintenance'
     };
 
@@ -48,16 +50,17 @@ export default function ReportsModal({
         const bOut = new Date(b.checkOut);
 
         if (bIn <= t && bOut >= f && b.category !== 'Maintenance') {
-          let nameDesig = b.name;
-          if (b.place) nameDesig += ` / ${b.place}`;
+          const isReserved = b.category === 'Reserved';
+          let nameDesig = isReserved ? 'Reserved (Contingency)' : b.name;
+          if (!isReserved && b.place) nameDesig += ` / ${b.place}`;
 
           matchedRows.push({
             roomId: `${r.building}-${r.id}`,
             roomType: r.type,
             nameDesig,
-            reference: b.reference || '-',
-            arrivalFrom: b.arrivalFrom || '-',
-            mobile: b.mobile || '-',
+            reference: isReserved ? '-' : (b.reference || '-'),
+            arrivalFrom: isReserved ? '-' : (b.arrivalFrom || '-'),
+            mobile: isReserved ? '-' : (b.mobile || '-'),
             categoryStr: catMap[b.category] || b.category,
             checkInStr: formatDateTimeDDMMYYYY(bIn),
             checkOutStr: formatDateTimeDDMMYYYY(bOut)

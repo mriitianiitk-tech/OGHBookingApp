@@ -34,7 +34,9 @@ import {
   getCachedRequests,
   saveCachedRequests,
   fetchSheetRequests,
-  updateSheetRequestStatus
+  updateSheetRequestStatus,
+  updateSheetRequestFields,
+  normalizeToISODate
 } from './services/requestsService';
 
 // Components
@@ -382,20 +384,24 @@ export default function App() {
       );
       const allottedRoomsList = [...offlineTokens, ...customTokens];
       const allottedRoomsStr = allottedRoomsList.join(', ');
-      const bookedAtStr = new Date().toLocaleString('en-IN', {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      });
+      const nextStatus = allottedRoomsList.length === 0 ? 'Pending' : 'Booked';
+      const bookedAtStr =
+        nextStatus === 'Booked'
+          ? new Date().toLocaleString('en-IN', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+              hour: '2-digit',
+              minute: '2-digit',
+              hour12: false
+            })
+          : '';
 
       // Update local state & cache immediately
       setRequests(prev => {
         const next = prev.map(req =>
           req.rowIndex === requestMeta.rowIndex
-            ? { ...req, status: 'Booked', allottedRooms: allottedRoomsStr, bookedAt: bookedAtStr }
+            ? { ...req, status: nextStatus, allottedRooms: allottedRoomsStr, bookedAt: bookedAtStr }
             : req
         );
         saveCachedRequests(next);
@@ -406,13 +412,13 @@ export default function App() {
       const wbRes = await updateSheetRequestStatus({
         scriptUrl,
         rowIndex: requestMeta.rowIndex,
-        status: 'Booked',
+        status: nextStatus,
         allottedRooms: allottedRoomsStr,
         bookedAt: bookedAtStr
       });
 
       if (!wbRes.success) {
-        setRequestsError(`Booked in app, but Google Sheet write-back failed: ${wbRes.error}`);
+        setRequestsError(`Updated in app, but Google Sheet write-back failed: ${wbRes.error}`);
       }
     }
   };
@@ -454,6 +460,82 @@ export default function App() {
     if (!wbRes.success) {
       setRequestsError(`Linked in app, but Google Sheet write-back failed: ${wbRes.error}`);
     }
+  };
+
+  // Edit fields of a request (including status & allottedRooms) and write back to Google Sheet via Apps Script
+  const handleUpdateRequest = async (req, updates, meta = {}) => {
+    if (!req || !req.rowIndex) {
+      return { success: false, error: 'Invalid request row.' };
+    }
+
+    const res = await updateSheetRequestFields({
+      scriptUrl,
+      rowIndex: req.rowIndex,
+      updates
+    });
+
+    if (!res.success) {
+      setRequestsError(`Failed to update request in Google Sheet: ${res.error}`);
+      return res;
+    }
+
+    // Remove bookings from Room Matrix for any rooms removed in EditRequestModal,
+    // or all linked bookings if status was changed from Booked to Pending/Cancelled/Refused.
+    const removedTokens = meta.removedRoomTokens || [];
+    const wasBooked = ['booked', 'allotted'].includes(String(req.status || '').toLowerCase());
+    const nowNotBooked = updates.status && !['booked', 'allotted'].includes(String(updates.status).toLowerCase());
+    const tokensToClear = nowNotBooked && wasBooked
+      ? String(req.allottedRooms || '').split(',').map(s => s.trim()).filter(Boolean)
+      : removedTokens;
+
+    if (tokensToClear.length > 0 || (nowNotBooked && wasBooked)) {
+      const cleanedRooms = rooms.map(r => {
+        const roomToken = `${r.building}-${r.id}`;
+        const shouldCheckRoom = tokensToClear.includes(roomToken) || tokensToClear.includes(r.id);
+        if (!shouldCheckRoom && !(nowNotBooked && wasBooked)) return r;
+
+        const filtered = (r.bookings || []).filter(b => {
+          if (nowNotBooked && wasBooked && b.requestId && b.requestId === req.id) return false;
+          if (shouldCheckRoom) {
+            if (b.requestId && b.requestId === req.id) return false;
+            if (b.name && req.guestName && b.name.toLowerCase().includes(req.guestName.toLowerCase().split(',')[0].trim())) {
+              return false;
+            }
+          }
+          return true;
+        });
+        return filtered.length !== (r.bookings || []).length ? { ...r, bookings: filtered } : r;
+      });
+      persistRooms(cleanedRooms);
+    }
+
+    const normalizeBuilding = (raw) => {
+      const val = String(raw || '').trim();
+      if (!val) return 'OGH';
+      if (/^ogh$/i.test(val)) return 'OGH';
+      if (/^orh$/i.test(val)) return 'ORH';
+      return val;
+    };
+
+    const nextDateFromISO = normalizeToISODate(updates.dateFrom) || req.dateFromISO;
+    const nextDateToISO = normalizeToISODate(updates.dateTo) || req.dateToISO;
+
+    const updated = requests.map(r => {
+      if (r.id !== req.id) return r;
+      return {
+        ...r,
+        ...updates,
+        building: normalizeBuilding(updates.building),
+        roomsAsked: Math.max(1, Number(updates.roomsAsked) || 1),
+        dateFromISO: nextDateFromISO,
+        dateToISO: nextDateToISO
+      };
+    });
+
+    setRequests(updated);
+    saveCachedRequests(updated);
+    setRequestsError('');
+    return { success: true };
   };
 
   // Refuse a pending request and write back Status = Refused to Google Sheet
@@ -737,6 +819,7 @@ export default function App() {
           onRefuseRequest={handleRefuseRequest}
           onCancelRequest={handleCancelRequest}
           onResetRequestStatus={handleResetRequestStatus}
+          onUpdateRequest={handleUpdateRequest}
         />
       )}
 

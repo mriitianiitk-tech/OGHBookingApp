@@ -149,6 +149,73 @@ export async function updateSheetRequestStatus({
 }
 
 /**
+ * Update editable fields of a request row in the Google Sheet via Apps Script Web App.
+ * Uses text/plain to avoid CORS preflight with Apps Script.
+ */
+export async function updateSheetRequestFields({
+  scriptUrl,
+  rowIndex,
+  updates = {}
+}) {
+  const url = (scriptUrl || getRequestsScriptUrl()).trim();
+  if (!url) {
+    return { success: false, error: 'Google Apps Script Web App URL is not configured.' };
+  }
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8'
+      },
+      body: JSON.stringify({
+        action: 'updateRequest',
+        rowIndex,
+        updates
+      }),
+      redirect: 'follow'
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+
+    const data = await response.json();
+    if (!data.success) {
+      throw new Error(data.error || 'Failed to update request in Google Sheet.');
+    }
+
+    return { success: true, data };
+  } catch (err) {
+    return { success: false, error: err.message || 'Failed to update request in Google Sheet.' };
+  }
+}
+
+/**
+ * Persist dismissed similar-requester suggestion pairs locally
+ */
+export function getDismissedRequesterPairs() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.DISMISSED_REQUESTER_PAIRS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    }
+  } catch (e) {
+    console.warn('Failed to read dismissed requester pairs:', e);
+  }
+  return [];
+}
+
+export function saveDismissedRequesterPairs(pairIds) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.DISMISSED_REQUESTER_PAIRS, JSON.stringify(pairIds || []));
+  } catch (e) {
+    console.warn('Failed to save dismissed requester pairs:', e);
+  }
+}
+
+/**
  * Normalize DD-MM-YYYY, DD/MM/YYYY, or YYYY-MM-DD to YYYY-MM-DD
  */
 export function normalizeToISODate(dateStr) {
@@ -487,9 +554,10 @@ export function buildRequesterSummary(requests = [], mode = 'officer', aliases =
 }
 
 /**
- * Find pairs of requester groups that look like the same person (for 1-click merge suggestions).
+ * Find pairs of requester groups that look like the same person (for user-reviewed merge suggestions).
  */
-export function findSimilarRequesterPairs(groups = []) {
+export function findSimilarRequesterPairs(groups = [], dismissedIds = []) {
+  const dismissedSet = new Set(dismissedIds || []);
   const stopWords = new Set(['railway', 'board', 'director', 'office', 'officer', 'family', 'india', 'blw', 'rds', 'rdso', 'gm', 'crb', 'station', 'division']);
   const getTokens = (name) =>
     normalizePersonKey(name)
@@ -505,6 +573,9 @@ export function findSimilarRequesterPairs(groups = []) {
       const tokensB = getTokens(groups[j].displayName);
       if (tokensB.length === 0) continue;
 
+      const pairId = [groups[i].groupKey, groups[j].groupKey].sort().join('__');
+      if (dismissedSet.has(pairId)) continue;
+
       const shared = tokensA.filter(t => tokensB.includes(t));
       const lastA = tokensA[tokensA.length - 1];
       const lastB = tokensB[tokensB.length - 1];
@@ -519,7 +590,7 @@ export function findSimilarRequesterPairs(groups = []) {
 
       if (shared.length >= 2 || sameLastAndInitial) {
         suggestions.push({
-          id: `${groups[i].groupKey}__${groups[j].groupKey}`,
+          id: pairId,
           groupA: groups[i],
           groupB: groups[j]
         });
