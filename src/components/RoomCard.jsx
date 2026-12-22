@@ -106,6 +106,15 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
   const isPravasBooking =
     (status === 'occupied' && activeBooking?.source === 'PRAVAS') ||
     (status === 'upcoming-24h' && nextBooking?.source === 'PRAVAS');
+  const roomNoteStr = String(room.note || '');
+  const isPravasRoom = roomNoteStr.toUpperCase().includes('PRAVAS');
+  const pravasPoolType = isPravasRoom
+    ? /auto[-\s]?allotment/i.test(roomNoteStr)
+      ? 'AA'
+      : /\bho\b/i.test(roomNoteStr)
+        ? 'HO'
+        : null
+    : null;
 
   return (
     <div 
@@ -138,6 +147,14 @@ export default function RoomCard({ room, referenceTime, displayPreference, cardS
           {isPravasBooking && (
             <span className="pravas-pill" title="Synced live from PRAVAS sheet (read-only)">
               PRAVAS
+            </span>
+          )}
+          {pravasPoolType && (
+            <span
+              className={`pravas-pool-pill ${pravasPoolType === 'HO' ? 'ho' : 'aa'}`}
+              title={pravasPoolType === 'HO' ? 'PRAVAS HO Quota' : 'PRAVAS Auto Allotment'}
+            >
+              {pravasPoolType === 'HO' ? 'HO' : 'Auto Allotment'}
             </span>
           )}
         </div>

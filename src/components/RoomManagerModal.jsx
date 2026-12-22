@@ -111,6 +111,17 @@ export default function RoomManagerModal({
     });
   }, [draftRooms, buildingFilter, searchQuery]);
 
+  const missingPravasCount = useMemo(() => {
+    const existingKeys = new Set(
+      draftRooms.map(r => `${String(r.building || '').toLowerCase()}__${String(r.id || '').toLowerCase()}`)
+    );
+    return INITIAL_ROOMS.filter(def => {
+      const isPravasOrh = def.building === 'ORH' && String(def.note || '').toUpperCase().includes('PRAVAS');
+      const key = `${def.building.toLowerCase()}__${def.id.toLowerCase()}`;
+      return isPravasOrh && !existingKeys.has(key);
+    }).length;
+  }, [draftRooms]);
+
   if (!isOpen) return null;
 
   const updateRoomField = (building, id, field, value) => {
@@ -287,17 +298,6 @@ export default function RoomManagerModal({
       return copy;
     });
   };
-
-  const missingPravasCount = useMemo(() => {
-    const existingKeys = new Set(
-      draftRooms.map(r => `${String(r.building || '').toLowerCase()}__${String(r.id || '').toLowerCase()}`)
-    );
-    return INITIAL_ROOMS.filter(def => {
-      const isPravasOrh = def.building === 'ORH' && String(def.note || '').toUpperCase().includes('PRAVAS');
-      const key = `${def.building.toLowerCase()}__${def.id.toLowerCase()}`;
-      return isPravasOrh && !existingKeys.has(key);
-    }).length;
-  }, [draftRooms]);
 
   const handleAddMissingPravasRooms = () => {
     const existingKeys = new Set(

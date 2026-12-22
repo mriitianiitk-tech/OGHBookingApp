@@ -33,6 +33,7 @@ export default function BookingModal({
   const [targetRoomId, setTargetRoomId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const [allowOverlap, setAllowOverlap] = useState(false);
+  const [datesTouched, setDatesTouched] = useState(false);
   const [showPastBookings, setShowPastBookings] = useState(false);
 
   const toLocalDateTimeInput = (dateVal) => {
@@ -52,8 +53,15 @@ export default function BookingModal({
 
   const resetForm = () => {
     const now = new Date();
-    const localNow = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    const tmrw = new Date(now.getTime() + 24 * 60 * 60 * 1000 - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+    const active = (room?.bookings || []).find(b => {
+      const bIn = new Date(b.checkIn);
+      const bOut = new Date(b.checkOut);
+      return bIn <= now && bOut >= now;
+    });
+
+    // If room is currently occupied, default new-booking check-in to after current checkout
+    const defaultStart = active ? new Date(active.checkOut) : now;
+    const defaultEnd = new Date(defaultStart.getTime() + 24 * 60 * 60 * 1000);
 
     setFormData({
       id: '',
@@ -63,13 +71,14 @@ export default function BookingModal({
       mobile: '',
       place: '',
       arrivalFrom: '',
-      checkIn: localNow,
-      checkOut: tmrw
+      checkIn: toLocalDateTimeInput(defaultStart),
+      checkOut: toLocalDateTimeInput(defaultEnd)
     });
     setEditingId(null);
     setTargetBuilding(currentBuilding);
     setTargetRoomId(room ? room.id : '');
     setAllowOverlap(false);
+    setDatesTouched(false);
     setErrorMessage('');
   };
 
@@ -117,6 +126,7 @@ export default function BookingModal({
     setTargetBuilding(currentBuilding);
     setTargetRoomId(room.id);
     setAllowOverlap(false);
+    setDatesTouched(true);
     setFormData({
       id: booking.id,
       category: booking.category || 'On Duty',
@@ -144,6 +154,7 @@ export default function BookingModal({
     }
 
     if (overlappingBookings.length > 0 && !allowOverlap) {
+      setDatesTouched(true);
       setErrorMessage('Dates conflict with an existing booking in this room. Check "Allow intentional overlap" below to override.');
       return;
     }
@@ -450,6 +461,7 @@ export default function BookingModal({
                 value={formData.checkIn}
                 onChange={(e) => {
                   const val = e.target.value;
+                  setDatesTouched(true);
                   setFormData(prev => ({ ...prev, checkIn: val }));
                 }}
               />
@@ -463,6 +475,7 @@ export default function BookingModal({
                 value={formData.checkOut}
                 onChange={(e) => {
                   const val = e.target.value;
+                  setDatesTouched(true);
                   setFormData(prev => ({ ...prev, checkOut: val }));
                 }}
               />
@@ -491,7 +504,7 @@ export default function BookingModal({
             </div>
           )}
 
-          {overlappingBookings.length > 0 && (
+          {overlappingBookings.length > 0 && (datesTouched || editingId || formData.name.trim() !== '') && (
             <div style={{
               background: 'rgba(239, 68, 68, 0.1)',
               border: '1px solid rgba(239, 68, 68, 0.35)',

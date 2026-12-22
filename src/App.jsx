@@ -730,14 +730,19 @@ export default function App() {
   // Live read-only overlay of PRAVAS bookings onto matching rooms across all buildings.
   // Never persisted into `rooms` or Supabase `state`.
   const displayRooms = rooms.map(r => {
+    const rBuilding = String(r.building || '').trim().toLowerCase();
+    const rId = String(r.id || '').trim().toLowerCase();
+    const fullRoomId = `${rBuilding}-${rId}`;
+
     const matchedPravas = pravasBookings.filter(pb => {
       if (!pb.checkIn || !pb.checkOut || !pb.roomId) return false;
-      const pbBuilding = resolveLocationAlias(pb.building || 'ORH', locationAliases);
-      return (
-        pbBuilding.toLowerCase() === String(r.building || '').toLowerCase() &&
-        String(pb.roomId).trim().toLowerCase() === String(r.id || '').trim().toLowerCase()
-      );
+      const pbBuilding = resolveLocationAlias(pb.building || 'ORH', locationAliases).trim().toLowerCase();
+      if (pbBuilding !== rBuilding) return false;
+
+      const pbRoomId = String(pb.roomId).trim().toLowerCase();
+      return pbRoomId === rId || pbRoomId === fullRoomId;
     });
+
     if (matchedPravas.length === 0) return r;
     return {
       ...r,

@@ -213,6 +213,11 @@ export default function RoomGrid({
     return true;
   });
 
+  const isPravasRoom = (room) => String(room.note || '').toUpperCase().includes('PRAVAS');
+  const offlineRooms = filteredRooms.filter(r => !isPravasRoom(r));
+  const pravasRooms = filteredRooms.filter(r => isPravasRoom(r));
+  const showPoolDivider = offlineRooms.length > 0 && pravasRooms.length > 0;
+
   return (
     <div className="room-grid-wrapper">
       {/* Row 2 (Single Compact Row): Building Switcher + Tools Dropdown + Filter Dropdown + Search Toggle */}
@@ -625,18 +630,54 @@ export default function RoomGrid({
       )}
 
       {/* Compact Room Grid */}
-      <div className="room-grid-compact">
-        {filteredRooms.map(room => (
-          <RoomCard 
-            key={`${room.building}_${room.id}`}
-            room={room}
-            referenceTime={now}
-            displayPreference={displayPreference}
-            cardSettings={cardSettings}
-            onClick={onOpenBookingModal}
-          />
-        ))}
-      </div>
+      {showPoolDivider ? (
+        <>
+          <div className="room-pool-divider">
+            <span>Offline Rooms ({offlineRooms.length})</span>
+          </div>
+          <div className="room-grid-compact">
+            {offlineRooms.map(room => (
+              <RoomCard
+                key={`${room.building}_${room.id}`}
+                room={room}
+                referenceTime={now}
+                displayPreference={displayPreference}
+                cardSettings={cardSettings}
+                onClick={onOpenBookingModal}
+              />
+            ))}
+          </div>
+
+          <div className="room-pool-divider pravas">
+            <span>PRAVAS Online Rooms ({pravasRooms.length})</span>
+          </div>
+          <div className="room-grid-compact">
+            {pravasRooms.map(room => (
+              <RoomCard
+                key={`${room.building}_${room.id}`}
+                room={room}
+                referenceTime={now}
+                displayPreference={displayPreference}
+                cardSettings={cardSettings}
+                onClick={onOpenBookingModal}
+              />
+            ))}
+          </div>
+        </>
+      ) : (
+        <div className="room-grid-compact">
+          {filteredRooms.map(room => (
+            <RoomCard
+              key={`${room.building}_${room.id}`}
+              room={room}
+              referenceTime={now}
+              displayPreference={displayPreference}
+              cardSettings={cardSettings}
+              onClick={onOpenBookingModal}
+            />
+          ))}
+        </div>
+      )}
 
       {filteredRooms.length === 0 && (
         <div className="empty-rooms-state">
