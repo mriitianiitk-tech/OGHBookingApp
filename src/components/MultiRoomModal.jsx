@@ -26,6 +26,7 @@ export default function MultiRoomModal({
   const [selectedRoomIds, setSelectedRoomIds] = useState([]);
   const [reservedRoomIds, setReservedRoomIds] = useState([]);
   const [customRoomNumbers, setCustomRoomNumbers] = useState('');
+  const [roomPoolFilter, setRoomPoolFilter] = useState('offline'); // 'offline' | 'pravas' | 'all'
   const [allowOverlap, setAllowOverlap] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
@@ -90,6 +91,7 @@ export default function MultiRoomModal({
         setReservedRoomIds([]);
         setCustomRoomNumbers('');
       }
+      setRoomPoolFilter('offline');
       setAllowOverlap(false);
       setErrorMessage('');
     }
@@ -108,7 +110,13 @@ export default function MultiRoomModal({
     const validInterval = !isNaN(start) && !isNaN(end) && start < end;
 
     return rooms
-      .filter(r => r.building === targetBuilding && !r.hiddenInMatrix)
+      .filter(r => {
+        if (r.building !== targetBuilding || r.hiddenInMatrix) return false;
+        const isPravasRoom = String(r.note || '').toUpperCase().includes('PRAVAS');
+        if (roomPoolFilter === 'offline' && isPravasRoom) return false;
+        if (roomPoolFilter === 'pravas' && !isPravasRoom) return false;
+        return true;
+      })
       .map(r => {
         const conflicts = validInterval
           ? (r.bookings || []).filter(b => {
@@ -416,15 +424,34 @@ export default function MultiRoomModal({
               <h4 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--primary)' }}>
                 3. Select Rooms ({selectedRoomIds.length} Selected • {availableRooms.length} Vacant)
               </h4>
-              {availableRooms.length > 0 && (
-                <button 
-                  type="button" 
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleSelectAll}
-                >
-                  {selectedRoomIds.length === availableRooms.length ? 'Deselect All' : 'Select All Vacant'}
-                </button>
-              )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="segmented-tabs compact-tabs">
+                  {[
+                    { id: 'offline', label: 'Offline' },
+                    { id: 'pravas', label: 'PRAVAS' },
+                    { id: 'all', label: 'All' }
+                  ].map(p => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`segmented-tab ${roomPoolFilter === p.id ? 'active' : ''}`}
+                      onClick={() => setRoomPoolFilter(p.id)}
+                      style={{ padding: '3px 9px', fontSize: '0.74rem' }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+                {availableRooms.length > 0 && (
+                  <button 
+                    type="button" 
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleSelectAll}
+                  >
+                    {selectedRoomIds.length === availableRooms.length ? 'Deselect All' : 'Select All Vacant'}
+                  </button>
+                )}
+              </div>
             </div>
 
             {roomsWithConflicts.length === 0 ? (

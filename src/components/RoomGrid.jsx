@@ -12,7 +12,8 @@ import {
   Wrench,
   X,
   Building2,
-  CalendarClock
+  CalendarClock,
+  ArrowLeftRight
 } from 'lucide-react';
 
 export default function RoomGrid({
@@ -28,7 +29,8 @@ export default function RoomGrid({
   onOpenSearchModal,
   onOpenTimelineModal,
   onOpenReportsModal,
-  onOpenRoomManagerModal
+  onOpenRoomManagerModal,
+  onOpenBatchReassignModal
 }) {
   const [displayPreference, setDisplayPreference] = useState('name');
   const [filterType, setFilterType] = useState('all');
@@ -307,6 +309,14 @@ export default function RoomGrid({
                 >
                   <FileSpreadsheet size={14} />
                   <span>Reports</span>
+                </button>
+                <button
+                  type="button"
+                  className="dropdown-item"
+                  onClick={() => { onOpenBatchReassignModal(); setToolsOpen(false); }}
+                >
+                  <ArrowLeftRight size={14} color="#0284c7" />
+                  <span>Batch Reassign Rooms</span>
                 </button>
                 <div className="dropdown-divider" />
                 <button

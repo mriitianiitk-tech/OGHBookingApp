@@ -55,6 +55,7 @@ import ReportsModal from './components/ReportsModal';
 import SettingsModal from './components/SettingsModal';
 import AllotmentSlipModal from './components/AllotmentSlipModal';
 import RoomManagerModal from './components/RoomManagerModal';
+import BatchReassignModal from './components/BatchReassignModal';
 import LoginScreen from './components/LoginScreen';
 
 export default function App() {
@@ -103,6 +104,7 @@ export default function App() {
   const [isReportsOpen, setIsReportsOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isRoomManagerOpen, setIsRoomManagerOpen] = useState(false);
+  const [isBatchReassignOpen, setIsBatchReassignOpen] = useState(false);
   const [slipModalState, setSlipModalState] = useState({ isOpen: false, booking: null, room: null });
 
   // PWA Install State
@@ -674,6 +676,94 @@ export default function App() {
     }
   };
 
+  // Apply a staged batch of room moves/swaps atomically and sync affected requests to Google Sheet
+  const handleApplyBatchMoves = async (moves = []) => {
+    if (!Array.isArray(moves) || moves.length === 0) return;
+
+    const moveByBookingId = new Map(moves.map(m => [m.bookingId, m]));
+    const affectedRequestIds = new Set();
+
+    // 1. Collect all moved bookings (never move PRAVAS read-only bookings)
+    const bookingsToInsert = new Map(); // roomKey -> array of bookings
+    const cleanedRooms = rooms.map(r => {
+      const remaining = [];
+      (r.bookings || []).forEach(b => {
+        const move = moveByBookingId.get(b.id);
+        if (move && b.source !== 'PRAVAS') {
+          if (b.requestId) affectedRequestIds.add(b.requestId);
+          const movedBooking = { ...b, roomId: move.toRoomId, building: move.toBuilding };
+          const targetKey = `${move.toBuilding}__${move.toRoomId}`;
+          if (!bookingsToInsert.has(targetKey)) bookingsToInsert.set(targetKey, []);
+          bookingsToInsert.get(targetKey).push(movedBooking);
+        } else {
+          remaining.push(b);
+        }
+      });
+      return { ...r, bookings: remaining };
+    });
+
+    // 2. Insert moved bookings into destination rooms
+    const updatedRooms = cleanedRooms.map(r => {
+      const targetKey = `${r.building}__${r.id}`;
+      const incoming = bookingsToInsert.get(targetKey) || [];
+      if (incoming.length === 0) return r;
+      return { ...r, bookings: [...r.bookings, ...incoming] };
+    });
+
+    persistRooms(updatedRooms);
+
+    // 3. For any affected Google Sheet requests (via b.requestId OR matching allotted room + guest name), update Allotted Rooms
+    const requestsToUpdate = requests.filter(req => {
+      if (affectedRequestIds.has(req.id)) return true;
+      return moves.some(m => {
+        const oldToken = `${m.fromBuilding}-${m.fromRoomId}`;
+        const prevTokens = String(req.allottedRooms || '').split(',').map(s => s.trim());
+        return prevTokens.includes(oldToken) && m.booking.name && req.guestName && m.booking.name === req.guestName;
+      });
+    });
+
+    if (requestsToUpdate.length === 0) return;
+
+    const updatedRequestsList = requests.map(req => {
+      const match = requestsToUpdate.find(u => u.id === req.id);
+      if (!match) return req;
+
+      const newTokens = [];
+      updatedRooms.forEach(r => {
+        const hasLinked = (r.bookings || []).some(b => {
+          if (b.requestId && b.requestId === req.id) return true;
+          const prevTokens = String(req.allottedRooms || '').split(',').map(s => s.trim());
+          const wasMovedForThisReq = moves.some(
+            m => m.bookingId === b.id && prevTokens.includes(`${m.fromBuilding}-${m.fromRoomId}`) && m.booking.name === req.guestName
+          );
+          return wasMovedForThisReq;
+        });
+        if (hasLinked) newTokens.push(`${r.building}-${r.id}`);
+      });
+
+      if (newTokens.length === 0) return req;
+      return { ...req, allottedRooms: newTokens.join(', ') };
+    });
+
+    setRequests(updatedRequestsList);
+    saveCachedRequests(updatedRequestsList);
+
+    for (const origReq of requestsToUpdate) {
+      const nextReq = updatedRequestsList.find(r => r.id === origReq.id);
+      if (!nextReq || nextReq.allottedRooms === origReq.allottedRooms) continue;
+      const wbRes = await updateSheetRequestStatus({
+        scriptUrl,
+        rowIndex: nextReq.rowIndex,
+        status: nextReq.status || 'Booked',
+        allottedRooms: nextReq.allottedRooms,
+        bookedAt: nextReq.bookedAt
+      });
+      if (!wbRes.success) {
+        setRequestsError(`Moved rooms in app, but failed to update Sheet row ${nextReq.rowIndex}: ${wbRes.error}`);
+      }
+    }
+  };
+
   // Save Room Configs
   const handleSaveRoomConfigs = (newConfigs) => {
     setRoomConfigs(newConfigs);
@@ -828,6 +918,7 @@ export default function App() {
           onOpenTimelineModal={() => setIsTimelineOpen(true)}
           onOpenReportsModal={() => setIsReportsOpen(true)}
           onOpenRoomManagerModal={() => setIsRoomManagerOpen(true)}
+          onOpenBatchReassignModal={() => setIsBatchReassignOpen(true)}
         />
       ) : (
         /* Requests Dashboard & Date-wise Summary */
@@ -900,6 +991,7 @@ export default function App() {
         rooms={displayRooms}
         requests={resolvedRequests}
         currentBuilding={currentBuilding}
+        onApplyBatchMoves={handleApplyBatchMoves}
       />
 
       {/* Smart Auto-Allotment Engine Modal */}
@@ -952,6 +1044,15 @@ export default function App() {
         roomConfigs={roomConfigs}
         currentBuilding={currentBuilding}
         onSaveRoomsAndConfigs={handleSaveRoomsAndConfigs}
+      />
+
+      {/* Batch Reassign Rooms Modal (Drag & Drop + Touch Tap-to-Move + Swap) */}
+      <BatchReassignModal
+        isOpen={isBatchReassignOpen}
+        onClose={() => setIsBatchReassignOpen(false)}
+        rooms={displayRooms}
+        currentBuilding={currentBuilding}
+        onApplyBatchMoves={handleApplyBatchMoves}
       />
     </div>
   );

@@ -93,7 +93,9 @@ function doGet(e) {
       roomsAsked: findCol(['no. of rooms asked', 'rooms asked', 'rooms']),
       category: findCol(['on duty / personal / guest', 'category']),
       referringOfficer: findCol(['referring officer']),
-      rank: findCol(['rank of referring officer', 'rank']),
+      rank: findCol(['rank', 'rank of referring officer']),
+      rankPriority: findCol(['rank priority']),
+      requestReceivedAt: findCol(['request received at']),
       remarks: findCol(['remarks']),
       status: findCol(['status']),
       allottedRooms: findCol(['allotted rooms']),
@@ -129,6 +131,14 @@ function doGet(e) {
         category: colMap.category !== -1 ? String(row[colMap.category] || '').trim() : '',
         referringOfficer: colMap.referringOfficer !== -1 ? String(row[colMap.referringOfficer] || '').trim() : '',
         rank: colMap.rank !== -1 ? String(row[colMap.rank] || '').trim() : '',
+        rankPriority: colMap.rankPriority !== -1 && row[colMap.rankPriority] !== ''
+          ? Number(row[colMap.rankPriority])
+          : null,
+        requestReceivedAt: colMap.requestReceivedAt !== -1
+          ? (row[colMap.requestReceivedAt] instanceof Date
+              ? Utilities.formatDate(row[colMap.requestReceivedAt], tz, 'dd/MM/yyyy, HH:mm')
+              : String(row[colMap.requestReceivedAt] || '').trim())
+          : '',
         remarks: colMap.remarks !== -1 ? String(row[colMap.remarks] || '').trim() : '',
         status: rawStatus || 'Pending',
         allottedRooms: colMap.allottedRooms !== -1 ? String(row[colMap.allottedRooms] || '').trim() : '',

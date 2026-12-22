@@ -134,13 +134,39 @@ export default function RequestsView({
     }).length;
   }, [requests, buildingFilter, todayISO]);
 
-  const getRankScore = (rankStr) => {
-    const val = String(rankStr || '').trim().toLowerCase();
+  // 1. Rank score: prefers Sheet's editable Rank Config priority (Col T), falls back to app's rankPriority list
+  const getRankScore = (req) => {
+    if (typeof req?.rankPriority === 'number' && !isNaN(req.rankPriority) && req.rankPriority > 0) {
+      return req.rankPriority;
+    }
+    const val = String(req?.rank || '').trim().toLowerCase();
     if (!val) return 9999;
     const exactIdx = rankPriority.findIndex(r => r.toLowerCase() === val);
-    if (exactIdx !== -1) return exactIdx;
-    const partialIdx = rankPriority.findIndex(r => val.includes(r.toLowerCase()) || r.toLowerCase().includes(val));
-    return partialIdx !== -1 ? partialIdx : 9998;
+    if (exactIdx !== -1) return exactIdx + 1;
+    const partialIdx = rankPriority.findIndex(
+      r => val.includes(r.toLowerCase()) || r.toLowerCase().includes(val)
+    );
+    return partialIdx !== -1 ? partialIdx + 1 : 9998;
+  };
+
+  // 2. Category tie-breaker: On Duty (1) > Self / Personal (2) > Guest (3) > Other (4)
+  const getCategoryScore = (catStr) => {
+    const c = String(catStr || '').trim().toLowerCase();
+    if (c.includes('duty')) return 1;
+    if (c === 'self' || c.includes('personal')) return 2;
+    if (c.includes('guest')) return 3;
+    return 4;
+  };
+
+  // 3. Option 1 Comparator: Rank Priority -> Category -> Earlier Request Received At (FCFS) -> Sheet row
+  const compareByOption1Priority = (a, b) => {
+    const rankDiff = getRankScore(a) - getRankScore(b);
+    if (rankDiff !== 0) return rankDiff;
+    const catDiff = getCategoryScore(a.category) - getCategoryScore(b.category);
+    if (catDiff !== 0) return catDiff;
+    const fcfsDiff = (a.receivedAtMs || Number.MAX_SAFE_INTEGER) - (b.receivedAtMs || Number.MAX_SAFE_INTEGER);
+    if (fcfsDiff !== 0) return fcfsDiff;
+    return (a.rowIndex || 0) - (b.rowIndex || 0);
   };
 
   // Requests filtered by building + status + search + optional date click, then sorted
@@ -149,6 +175,7 @@ export default function RequestsView({
       const booked = isBookedStatus(r.status);
       const refused = isRefusedStatus(r.status);
       const cancelled = isCancelledStatus(r.status);
+      if (statusFilter === 'ACTIVE' && (refused || cancelled)) return false;
       if (statusFilter === 'PENDING' && (booked || refused || cancelled)) return false;
       if (statusFilter === 'BOOKED' && !booked) return false;
       if (statusFilter === 'REFUSED' && !refused) return false;
@@ -180,11 +207,7 @@ export default function RequestsView({
     });
 
     if (sortBy === 'rank') {
-      return [...list].sort((a, b) => {
-        const diff = getRankScore(a.rank) - getRankScore(b.rank);
-        if (diff !== 0) return diff;
-        return (a.dateFromISO || '').localeCompare(b.dateFromISO || '');
-      });
+      return [...list].sort(compareByOption1Priority);
     }
     if (sortBy === 'date') {
       return [...list].sort((a, b) => (a.dateFromISO || '').localeCompare(b.dateFromISO || ''));
@@ -194,6 +217,48 @@ export default function RequestsView({
     }
     return list;
   }, [buildingScopedRequests, statusFilter, searchQuery, selectedDateFilter, sortBy, rankPriority]);
+
+  const datePriorityMeta = useMemo(() => {
+    if (!selectedDateFilter) return {};
+
+    // Compare all active (Booked + Pending) OGH & ORH requests overlapping the selected date
+    const activeOnDate = requests
+      .filter(r => {
+        if (isRefusedStatus(r.status) || isCancelledStatus(r.status)) return false;
+        if (!r.dateFromISO) return false;
+        const endISO = r.dateToISO || r.dateFromISO;
+        return selectedDateFilter >= r.dateFromISO && selectedDateFilter <= endISO;
+      })
+      .sort(compareByOption1Priority);
+
+    const meta = {};
+    const toDayNum = (iso) => Math.floor(new Date(`${iso}T00:00:00`).getTime() / 86400000);
+
+    activeOnDate.forEach((req, idx) => {
+      const booked = isBookedStatus(req.status);
+      const outrankedBooked = !booked
+        ? activeOnDate.slice(idx + 1).filter(other => isBookedStatus(other.status))
+        : [];
+      const higherPending = booked
+        ? activeOnDate.slice(0, idx).filter(other => !isBookedStatus(other.status))
+        : [];
+
+      const startDay = toDayNum(req.dateFromISO);
+      const endDay = toDayNum(req.dateToISO || req.dateFromISO);
+      const curDay = toDayNum(selectedDateFilter);
+      const totalDays = Math.max(1, endDay - startDay + 1);
+      const dayIndex = Math.min(totalDays, Math.max(1, curDay - startDay + 1));
+
+      meta[req.id] = {
+        orderNum: idx + 1,
+        outranksBookedCount: outrankedBooked.length,
+        outrankedByPendingCount: higherPending.length,
+        stayLabel: `Day ${dayIndex} of ${totalDays}`
+      };
+    });
+
+    return meta;
+  }, [requests, selectedDateFilter, rankPriority]);
 
   // Dashboard KPI metrics
   const kpis = useMemo(() => {
@@ -661,6 +726,7 @@ export default function RequestsView({
               title="Filter requests by status"
             >
               <option value="ALL">Status: All ({buildingScopedRequests.length})</option>
+              <option value="ACTIVE">Active (Booked + Pending) ({kpis.bookedRequests + kpis.pendingRequests})</option>
               <option value="PENDING">Pending ({kpis.pendingRequests})</option>
               <option value="BOOKED">Booked ({kpis.bookedRequests})</option>
               <option value="REFUSED">Refused ({kpis.refusedRequests})</option>
@@ -751,6 +817,26 @@ export default function RequestsView({
                           <BedDouble size={13} />
                           <span>{req.roomsAsked} {req.roomsAsked === 1 ? 'Room' : 'Rooms'}</span>
                         </span>
+                        {selectedDateFilter && datePriorityMeta[req.id] && (
+                          <>
+                            <span className="req-priority-num-badge" title={`Rank Priority: ${getRankScore(req)}`}>
+                              #{datePriorityMeta[req.id].orderNum} • P{getRankScore(req)}
+                            </span>
+                            <span className="req-stay-day-badge">
+                              {datePriorityMeta[req.id].stayLabel}
+                            </span>
+                            {datePriorityMeta[req.id].outranksBookedCount > 0 && (
+                              <span className="req-bump-alert-badge">
+                                ⚡ Outranks {datePriorityMeta[req.id].outranksBookedCount} booked
+                              </span>
+                            )}
+                            {datePriorityMeta[req.id].outrankedByPendingCount > 0 && (
+                              <span className="req-shift-candidate-badge">
+                                ⇄ Shift candidate ({datePriorityMeta[req.id].outrankedByPendingCount} higher pending)
+                              </span>
+                            )}
+                          </>
+                        )}
                       </div>
 
                       <div className="req-dates-chip">

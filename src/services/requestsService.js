@@ -154,6 +154,19 @@ export async function fetchSheetRequests(scriptUrl) {
       return val;
     };
 
+    const parseReceivedAtMs = (raw) => {
+      const s = String(raw || '').trim();
+      if (!s) return Number.MAX_SAFE_INTEGER;
+      // Matches "DD/MM/YYYY, HH:mm" or "DD/MM/YYYY"
+      const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})(?:[,\s]+(\d{1,2}):(\d{2}))?/);
+      if (m) {
+        const [, dd, mm, yyyy, hh = '23', min = '59'] = m;
+        return new Date(Number(yyyy), Number(mm) - 1, Number(dd), Number(hh), Number(min)).getTime();
+      }
+      const parsed = Date.parse(s);
+      return isNaN(parsed) ? Number.MAX_SAFE_INTEGER : parsed;
+    };
+
     const normalized = (data.requests || []).map((req, idx) => ({
       ...req,
       id: `req_row_${req.rowIndex || idx + 2}`,
@@ -161,7 +174,12 @@ export async function fetchSheetRequests(scriptUrl) {
       roomsAsked: Number(req.roomsAsked) || 1,
       status: req.status || 'Pending',
       dateFromISO: normalizeToISODate(req.dateFrom),
-      dateToISO: normalizeToISODate(req.dateTo)
+      dateToISO: normalizeToISODate(req.dateTo),
+      rankPriority: req.rankPriority !== null && req.rankPriority !== undefined && req.rankPriority !== ''
+        ? Number(req.rankPriority)
+        : null,
+      requestReceivedAt: req.requestReceivedAt || '',
+      receivedAtMs: parseReceivedAtMs(req.requestReceivedAt)
     }));
 
     saveCachedRequests(normalized);
