@@ -93,8 +93,8 @@ export async function fetchPravasBookings(scriptUrl) {
     const normalized = (data.bookings || []).map(b => {
       const dateFromISO = normalizeToISODate(b.dateFrom);
       const dateToISO = normalizeToISODate(b.dateTo);
-      const inTime = (b.checkInTime || '').match(/^\d{1,2}:\d{2}$/) ? b.checkInTime.padStart(5, '0') : '12:00';
-      const outTime = (b.checkOutTime || '').match(/^\d{1,2}:\d{2}$/) ? b.checkOutTime.padStart(5, '0') : '12:00';
+      const inTime = parseTimeMatch(b.checkInTime) || '12:00';
+      const outTime = parseTimeMatch(b.checkOutTime) || '12:00';
 
       const checkInDate = dateFromISO ? new Date(`${dateFromISO}T${inTime}:00`) : null;
       const checkOutDate = dateToISO ? new Date(`${dateToISO}T${outTime}:00`) : null;
@@ -405,34 +405,43 @@ function parseTimeMatch(str) {
 /**
  * Auto-detect check-in time, check-out time, and mobile number from Remarks
  */
-export function parseRemarksDetails(remarks) {
+export function parseRemarksDetails(remarks, sheetCheckIn = '', sheetCheckOut = '', sheetContact = '') {
   const text = remarks || '';
   let checkInTime = '12:00';
   let checkOutTime = '10:00';
   let detectedCheckIn = false;
   let detectedCheckOut = false;
 
-  // Look for "Check-in ..." segment up to comma/semicolon
-  const inMatch = text.match(/check[-\s]?in\s*[:\-]?\s*([^,;]+)/i);
-  if (inMatch) {
-    const parsed = parseTimeMatch(inMatch[1]);
+  // 1. Prefer dedicated Sheet columns (Check-in Time / Check-out Time)
+  const colIn = parseTimeMatch(sheetCheckIn);
+  if (colIn) {
+    checkInTime = colIn;
+    detectedCheckIn = true;
+  } else {
+    const inMatch = text.match(/check[-\s]?in\s*[:\-]?\s*([^,;]+)/i);
+    const parsed = inMatch ? parseTimeMatch(inMatch[1]) : null;
     if (parsed) {
       checkInTime = parsed;
       detectedCheckIn = true;
     }
   }
 
-  const outMatch = text.match(/check[-\s]?out\s*[:\-]?\s*([^,;]+)/i);
-  if (outMatch) {
-    const parsed = parseTimeMatch(outMatch[1]);
+  const colOut = parseTimeMatch(sheetCheckOut);
+  if (colOut) {
+    checkOutTime = colOut;
+    detectedCheckOut = true;
+  } else {
+    const outMatch = text.match(/check[-\s]?out\s*[:\-]?\s*([^,;]+)/i);
+    const parsed = outMatch ? parseTimeMatch(outMatch[1]) : null;
     if (parsed) {
       checkOutTime = parsed;
       detectedCheckOut = true;
     }
   }
 
-  // Extract 10-digit mobile number if present
-  const mobMatch = text.match(/(?:mob|phone|contact|tel)[^0-9]*([6-9]\d{9})/i) || text.match(/\b([6-9]\d{9})\b/);
+  // 2. Prefer dedicated Contact No. column, else extract from Remarks
+  const sheetMob = String(sheetContact || '').match(/([6-9]\d{9})/);
+  const mobMatch = sheetMob || text.match(/(?:mob|phone|contact|tel)[^0-9]*([6-9]\d{9})/i) || text.match(/\b([6-9]\d{9})\b/);
   const mobile = mobMatch ? mobMatch[1] : '';
 
   return {

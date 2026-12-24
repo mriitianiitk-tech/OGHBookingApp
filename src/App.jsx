@@ -37,6 +37,7 @@ import {
   updateSheetRequestStatus,
   updateSheetRequestFields,
   normalizeToISODate,
+  parseRemarksDetails,
   getCachedPravasBookings,
   fetchPravasBookings
 } from './services/requestsService';
@@ -106,6 +107,11 @@ export default function App() {
   const [isRoomManagerOpen, setIsRoomManagerOpen] = useState(false);
   const [isBatchReassignOpen, setIsBatchReassignOpen] = useState(false);
   const [slipModalState, setSlipModalState] = useState({ isOpen: false, booking: null, room: null });
+  const [timeSyncModal, setTimeSyncModal] = useState({
+    isOpen: false,
+    items: [],
+    selectedKeys: []
+  });
 
   // PWA Install State
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -676,6 +682,121 @@ export default function App() {
     }
   };
 
+  // 1. Scan for mismatches and open multi-checkbox modal
+  const handleSyncBookingTimesFromSheet = () => {
+    const bookedReqs = resolvedRequests.filter(r =>
+      ['booked', 'allotted'].includes(String(r.status || '').toLowerCase()) &&
+      r.dateFromISO && r.dateToISO
+    );
+
+    const toLocalISODate = (iso) => {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const fmtLocal = (iso) => {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return '?';
+      return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+
+    const cleanToken = (t) => String(t || '').replace(/\s*\([^)]*\)\s*/g, '').trim().toLowerCase();
+
+    const items = [];
+    rooms.forEach((rm, roomIndex) => {
+      const roomToken = `${rm.building}-${rm.id}`.toLowerCase();
+      (rm.bookings || []).forEach(b => {
+        if (b.source === 'PRAVAS') return;
+
+        const bInDate = toLocalISODate(b.checkIn);
+        const bOutDate = toLocalISODate(b.checkOut);
+        if (!bInDate || !bOutDate) return;
+
+        const bNameLow = String(b.name || '').toLowerCase();
+        const roomMatches = (req) =>
+          String(req.allottedRooms || '').split(',').map(cleanToken).includes(roomToken);
+        const nameMatches = (req) => {
+          const first = String(req.guestName || '').toLowerCase().split(',')[0].trim();
+          return Boolean(first && (bNameLow.includes(first) || first.includes(bNameLow)));
+        };
+
+        // Priority 1: Same room + exact same check-in & check-out dates
+        let candidates = bookedReqs.filter(req =>
+          roomMatches(req) && req.dateFromISO === bInDate && req.dateToISO === bOutDate
+        );
+        let matchReq = candidates.length === 1
+          ? candidates[0]
+          : candidates.find(nameMatches) || candidates[0];
+
+        // Priority 2: Same guest name + exact same dates (if room was reassigned in app)
+        if (!matchReq) {
+          matchReq = bookedReqs.find(req =>
+            nameMatches(req) && req.dateFromISO === bInDate && req.dateToISO === bOutDate
+          );
+        }
+        if (!matchReq) return;
+
+        const parsed = parseRemarksDetails(matchReq.remarks, matchReq.checkInTime, matchReq.checkOutTime, matchReq.contactNo);
+        if (!parsed.detectedCheckIn && !parsed.detectedCheckOut) return;
+
+        // Keep the booking's existing calendar dates and update only the times
+        const newIn = new Date(`${bInDate}T${parsed.checkInTime}:00`);
+        const newOut = new Date(`${bOutDate}T${parsed.checkOutTime}:00`);
+        if (isNaN(newIn.getTime()) || isNaN(newOut.getTime())) return;
+
+        if (new Date(b.checkIn).getTime() === newIn.getTime() && new Date(b.checkOut).getTime() === newOut.getTime()) return;
+
+        const key = `${rm.building}-${rm.id}__${b.id}`;
+        items.push({
+          key,
+          roomIndex,
+          bookingId: b.id,
+          matchedReqId: matchReq.id,
+          roomLabel: `${rm.building}-${rm.id}`,
+          guestName: b.name || matchReq.guestName || 'Guest',
+          oldLabel: `${fmtLocal(b.checkIn)} → ${fmtLocal(b.checkOut)}`,
+          newLabel: `${fmtLocal(newIn.toISOString())} → ${fmtLocal(newOut.toISOString())}`,
+          newInISO: newIn.toISOString(),
+          newOutISO: newOut.toISOString()
+        });
+      });
+    });
+
+    if (items.length === 0) {
+      alert('All saved room bookings already match the Sheet timings!');
+      return;
+    }
+
+    setTimeSyncModal({
+      isOpen: true,
+      items,
+      selectedKeys: items.map(i => i.key)
+    });
+  };
+
+  // 2. Apply ONLY the checked items (and repair stale requestId) and persist
+  const handleConfirmTimeSync = async () => {
+    const selectedSet = new Set(timeSyncModal.selectedKeys);
+    const chosen = timeSyncModal.items.filter(i => selectedSet.has(i.key));
+    if (chosen.length === 0) return;
+
+    const byKey = new Map(chosen.map(i => [`${i.roomIndex}__${i.bookingId}`, i]));
+    const updatedRooms = rooms.map((rm, rIdx) => ({
+      ...rm,
+      bookings: (rm.bookings || []).map(b => {
+        const hit = byKey.get(`${rIdx}__${b.id}`);
+        return hit
+          ? { ...b, checkIn: hit.newInISO, checkOut: hit.newOutISO, requestId: hit.matchedReqId }
+          : b;
+      })
+    }));
+
+    setTimeSyncModal({ isOpen: false, items: [], selectedKeys: [] });
+    await persistRooms(updatedRooms);
+    alert(`Updated timings for ${chosen.length} booking(s) and synced to cloud.`);
+  };
+
   // Apply a staged batch of room moves/swaps atomically and sync affected requests to Google Sheet
   const handleApplyBatchMoves = async (moves = []) => {
     if (!Array.isArray(moves) || moves.length === 0) return;
@@ -943,10 +1064,103 @@ export default function App() {
           onCancelRequest={handleCancelRequest}
           onResetRequestStatus={handleResetRequestStatus}
           onUpdateRequest={handleUpdateRequest}
+          onSyncBookingTimes={handleSyncBookingTimesFromSheet}
         />
       )}
 
       {/* --- MODALS --- */}
+
+      {/* Selective Booking Timing Sync Modal */}
+      {timeSyncModal.isOpen && (
+        <div className="modal-overlay" onClick={() => setTimeSyncModal(prev => ({ ...prev, isOpen: false }))}>
+          <div
+            className="modal-content"
+            style={{ maxWidth: 640, width: '95%', maxHeight: '82vh', display: 'flex', flexDirection: 'column', padding: '1.25rem' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+              <h3 style={{ margin: 0 }}>Sync Booking Timings from Sheet ({timeSyncModal.items.length})</h3>
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setTimeSyncModal(prev => ({ ...prev, selectedKeys: prev.items.map(i => i.key) }))}
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => setTimeSyncModal(prev => ({ ...prev, selectedKeys: [] }))}
+                >
+                  Clear All
+                </button>
+              </div>
+            </div>
+
+            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.5rem', marginBottom: '1rem' }}>
+              {timeSyncModal.items.map(item => {
+                const checked = timeSyncModal.selectedKeys.includes(item.key);
+                return (
+                  <label
+                    key={item.key}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      gap: '0.65rem',
+                      padding: '0.6rem 0.75rem',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-color, #e2e8f0)',
+                      background: checked ? 'rgba(59, 130, 246, 0.08)' : 'transparent',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() =>
+                        setTimeSyncModal(prev => ({
+                          ...prev,
+                          selectedKeys: checked
+                            ? prev.selectedKeys.filter(k => k !== item.key)
+                            : [...prev.selectedKeys, item.key]
+                        }))
+                      }
+                      style={{ marginTop: 3 }}
+                    />
+                    <div style={{ fontSize: '0.88rem', lineHeight: 1.4 }}>
+                      <div><strong>{item.roomLabel}</strong> — {item.guestName}</div>
+                      <div style={{ fontSize: '0.8rem', opacity: 0.85 }}>
+                        <span style={{ textDecoration: 'line-through', color: '#ef4444' }}>{item.oldLabel}</span>
+                        {'  ⇒  '}
+                        <strong style={{ color: '#10b981' }}>{item.newLabel}</strong>
+                      </div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setTimeSyncModal(prev => ({ ...prev, isOpen: false }))}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                disabled={timeSyncModal.selectedKeys.length === 0}
+                onClick={handleConfirmTimeSync}
+              >
+                Sync Selected ({timeSyncModal.selectedKeys.length})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Single Room Booking Drawer */}
       <BookingModal 

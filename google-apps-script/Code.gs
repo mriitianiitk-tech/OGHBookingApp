@@ -69,6 +69,7 @@ function doGet(e) {
     const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
     const tz = ss.getSpreadsheetTimeZone();
     const data = sheet.getDataRange().getValues();
+    const displayData = sheet.getDataRange().getDisplayValues();
 
     if (data.length <= 1) {
       return ContentService
@@ -96,6 +97,9 @@ function doGet(e) {
       rank: findCol(['rank', 'rank of referring officer']),
       rankPriority: findCol(['rank priority']),
       requestReceivedAt: findCol(['request received at']),
+      checkInTime: findCol(['check-in time', 'checkin time']),
+      checkOutTime: findCol(['check-out time', 'checkout time']),
+      contactNo: findCol(['contact no.', 'contact no', 'mobile', 'phone']),
       remarks: findCol(['remarks']),
       status: findCol(['status']),
       allottedRooms: findCol(['allotted rooms']),
@@ -139,6 +143,9 @@ function doGet(e) {
               ? Utilities.formatDate(row[colMap.requestReceivedAt], tz, 'dd/MM/yyyy, HH:mm')
               : String(row[colMap.requestReceivedAt] || '').trim())
           : '',
+        checkInTime: colMap.checkInTime !== -1 ? String(displayData[r][colMap.checkInTime] || '').trim() : '',
+        checkOutTime: colMap.checkOutTime !== -1 ? String(displayData[r][colMap.checkOutTime] || '').trim() : '',
+        contactNo: colMap.contactNo !== -1 ? String(displayData[r][colMap.contactNo] || '').trim() : '',
         remarks: colMap.remarks !== -1 ? String(row[colMap.remarks] || '').trim() : '',
         status: rawStatus || 'Pending',
         allottedRooms: colMap.allottedRooms !== -1 ? String(row[colMap.allottedRooms] || '').trim() : '',
@@ -311,6 +318,7 @@ function getPravasBookings_(ss, statusFilter) {
   if (!sheet) return [];
   const tz = ss.getSpreadsheetTimeZone();
   const data = sheet.getDataRange().getValues();
+  const displayData = sheet.getDataRange().getDisplayValues();
   if (data.length <= 1) return [];
 
   const headers = data[0].map(h => String(h).trim().toLowerCase());
@@ -371,9 +379,9 @@ function getPravasBookings_(ss, statusFilter) {
       pravasOrhName: getStr(row, idx.pravasOrhName),
       pravasRoomNumber: getStr(row, idx.pravasRoomNumber),
       dateFrom: idx.dateFrom !== -1 ? formatCellDate_(row[idx.dateFrom], tz) : '',
-      checkInTime: idx.checkInTime !== -1 ? formatCellTime_(row[idx.checkInTime], tz) : '',
+      checkInTime: idx.checkInTime !== -1 ? String(displayData[r][idx.checkInTime] || '').trim() : '',
       dateTo: idx.dateTo !== -1 ? formatCellDate_(row[idx.dateTo], tz) : '',
-      checkOutTime: idx.checkOutTime !== -1 ? formatCellTime_(row[idx.checkOutTime], tz) : '',
+      checkOutTime: idx.checkOutTime !== -1 ? String(displayData[r][idx.checkOutTime] || '').trim() : '',
       bookedPeriod: getStr(row, idx.bookedPeriod),
       durationDays: getNum(row, idx.durationDays),
       numberOfRooms: getNum(row, idx.numberOfRooms) || 1,

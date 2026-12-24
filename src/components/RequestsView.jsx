@@ -52,7 +52,8 @@ export default function RequestsView({
   onRefuseRequest,
   onCancelRequest,
   onResetRequestStatus,
-  onUpdateRequest
+  onUpdateRequest,
+  onSyncBookingTimes
 }) {
   const [subView, setSubView] = useState('requests'); // 'requests' | 'requesters'
   const [buildingFilter, setBuildingFilter] = useState('ALL');
@@ -333,7 +334,7 @@ export default function RequestsView({
   };
 
   const handleQuickBookClick = (req, isChanging = false) => {
-    const parsed = parseRemarksDetails(req.remarks);
+    const parsed = parseRemarksDetails(req.remarks, req.checkInTime, req.checkOutTime, req.contactNo);
     const dateFrom = req.dateFromISO || new Date().toISOString().slice(0, 10);
     const dateTo = req.dateToISO || dateFrom;
 
@@ -499,6 +500,18 @@ export default function RequestsView({
             <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
             <span>{isLoading ? 'Syncing...' : 'Sync Sheet'}</span>
           </button>
+
+          {onSyncBookingTimes && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={onSyncBookingTimes}
+              disabled={isLoading}
+              title="Fix saved room booking timings from Google Sheet"
+            >
+              <Clock size={14} />
+              <span>Sync Times</span>
+            </button>
+          )}
 
           <button
             className={`btn btn-sm ${showConfig ? 'btn-accent' : 'btn-secondary'}`}
@@ -764,7 +777,7 @@ export default function RequestsView({
               const cancelled = isCancelledStatus(req.status);
               const pending = !booked && !refused && !cancelled;
               const past = isPastRequest(req);
-              const parsed = parseRemarksDetails(req.remarks);
+              const parsed = parseRemarksDetails(req.remarks, req.checkInTime, req.checkOutTime, req.contactNo);
               const menuOpen = openActionMenuId === req.id;
 
               // Resolve allotted room numbers (from req.allottedRooms or matching Room Matrix bookings)

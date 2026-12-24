@@ -127,18 +127,6 @@ export default function RoomGrid({
       return bIn <= now && bOut >= now;
     });
 
-    if (activeBooking) {
-      if (activeBooking.category === 'Maintenance') {
-        blockedCount++;
-      } else if (activeBooking.category === 'Reserved') {
-        reservedCount++;
-      } else {
-        occupiedCount++;
-      }
-    } else {
-      vacantCount++;
-    }
-
     // Upcoming in next 24 hours (including currently occupied rooms)
     const hasUpcoming = (room.bookings || []).some(b => {
       const bIn = new Date(b.checkIn);
@@ -147,6 +135,18 @@ export default function RoomGrid({
     });
     if (hasUpcoming) {
       upcoming24hCount++;
+    }
+
+    if (activeBooking) {
+      if (activeBooking.category === 'Maintenance') {
+        blockedCount++;
+      } else if (activeBooking.category === 'Reserved') {
+        reservedCount++;
+      } else {
+        occupiedCount++;
+      }
+    } else if (!hasUpcoming) {
+      vacantCount++;
     }
   });
 
